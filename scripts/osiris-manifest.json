@@ -518,12 +518,12 @@
    "size": 45796
   },
   {
-   "path": "Programs/modules/mappings/t3/uc_mica_vl1.sfz",
+   "path": "Programs/modules/mappings/t3/uc_mica_vl1_map.sfz",
    "sha256": "4f96f00dfcb0618a908da2ce90263d8016fe3baa4da5d010ba1530ebfa0d2380",
    "size": 5481
   },
   {
-   "path": "Programs/modules/mappings/t3/uc_mica_vl2.sfz",
+   "path": "Programs/modules/mappings/t3/uc_mica_vl2_map.sfz",
    "sha256": "e7debc9c88538af2003367ca10b0aa854c29eee8bf7718a10b8517a5cd1f8bc2",
    "size": 5589
   }

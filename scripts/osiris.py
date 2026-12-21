@@ -162,7 +162,7 @@ def shelf(x, gain_db, fc=1500.0, rate=RATE):
 
 
 def build(root, out):
-    maps = [regions((root / f'Programs/modules/mappings/t3/uc_mica_vl{layer + 1}.sfz').read_text())
+    maps = [regions((root / f'Programs/modules/mappings/t3/uc_mica_vl{layer + 1}_map.sfz').read_text())
             for layer in range(LAYERS)]
     regionset = []
     for layer, rs in enumerate(maps):
