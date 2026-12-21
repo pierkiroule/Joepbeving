@@ -31,6 +31,19 @@ int main(int argc,char** argv){
   assert(p.generatedParticles()>0&&p.generatedGrains()>0);assert(p.lost()==0);
   p.setSound(organique::defaultSound);p.reset();
  }
+ // The space control changes the actual stereo field without phase cancellation.
+ auto stereoEnergy=[&](uint32_t settings,int note){
+  p.setSound(settings);p.reset();p.event(0x90,note,82);double l=0,r=0,mid=0,side=0;
+  for(int j=0;j<90;j++){p.render(b.data(),480);for(int i=0;i<480;i++){
+    const float a=b[2*i],c=b[2*i+1];l+=a*a;r+=c*c;mid+=(a+c)*(a+c);side+=(a-c)*(a-c);
+  }}
+  assert(mid>(l+r)*.25&&side>0);return std::array<double,3>{l,r,side/(l+r)};
+ };
+ auto near=stereoEnergy(organique::defaultSound|(1u<<25),48);
+ auto far=stereoEnergy(organique::defaultSound|(101u<<25),48);
+ auto high=stereoEnergy(organique::defaultSound|(101u<<25),84);
+ assert(far[0]/far[1]>near[0]/near[1]);assert(high[1]/high[0]>far[1]/far[0]);assert(std::abs(far[2]-near[2])>.005);
+ p.setSound(organique::defaultSound);p.reset();
  auto studio=p.studioCopy();assert(studio&&studio->mechanicsCount()==161&&studio->mechanicsReady());
  studio->event(0x90,45,65);studio->render(b.data(),480);studio->event(0x80,45,35);assert(studio->mechanicalEvents()==2);
  p.reset();organique::DemoPlayer demo;demo.start(p);for(int i=0;i<2900;i++){demo.render(p,b.data(),480);for(auto x:b)assert(std::isfinite(x)&&std::abs(x)<=.78001f);}assert(p.lost()==0);

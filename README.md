@@ -34,3 +34,5 @@ Pour générer un aperçu fidèle à l'app : `g++ -std=c++17 -O3 scripts/render_
 - Piano principal plus ouvert et attaque moins filtrée, grave préservé ; limiteur stéréo commun. La mécanique se dose dans « Matière & mouvement ».
 - Particules : reflets d’octave feutrés joués à partir des touches maintenues ; arpège vivant : seules les hauteurs physiquement maintenues sont rejouées doucement, avec un espacement variable. Ni note d’accompagnement imposée ni séquence fixe. Les voix auxiliaires ne concurrencent pas les 64 voix principales.
 - Grains vinyle/brindilles procéduraux, très courts, déclenchés de façon clairsemée par le jeu, sans boucle de fond. Ce ne sont pas des prises de terrain. Mouvement et grain sont désactivés par défaut. Réglages mémorisés dans chaque prise MIDI et modifiables dans le Studio avant reproduction.
+
+- Scène immersive : position des touches gauche–droite (grave ancré, aigus à droite), envoi indirect en fonction du registre et de la vélocité, sept réflexions stéréo amorties sans retard sur le signal direct. « Espace & profondeur » module la largeur et la présence de la pièce. Aucun suivi de tête ni binaural simulé.

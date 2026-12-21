@@ -28,7 +28,7 @@ struct Sample {
 };
 struct Voice {
  Sample sample;int note=-1,channel=0;bool held=false,releasing=false,alive=false;
- float gain=0,target=0,attack=0,release=0,coef=0,left=1,right=1,width=1;
+ float gain=0,target=0,attack=0,release=0,coef=0,left=1,right=1,width=1,roomSend=1;
  int velocity=0;uint64_t began=0;
  Stereo pole1{},pole2{};
 };
@@ -118,9 +118,9 @@ class PianoCore {
   return sum;
  }
  std::array<StereoEQ,4> eq{};
- static constexpr unsigned roomSize=8192,roomMask=roomSize-1;
- std::array<Stereo,roomSize> room{};unsigned roomCursor=0;std::array<unsigned,4> taps{};
- Stereo roomTone{},roomBass{};float roomCoef=0,roomBassCoef=0;
+ static constexpr unsigned roomSize=16384,roomMask=roomSize-1;
+ std::array<Stereo,roomSize> room{};unsigned roomCursor=0;std::array<unsigned,7> taps{};
+ Stereo roomTone{},roomBass{};float roomCoef=0,roomBassCoef=0,stage=.55f,roomPanic=1,roomPanicDecay=.998f;bool roomMuted=false;
  static constexpr unsigned look=64;
  std::array<Stereo,look> delay{};unsigned cursor=0;
  float limiter=1,releaseCoef=.999f;uint64_t dropped=0;
@@ -138,9 +138,9 @@ class PianoCore {
   eq[1].setup(false,false,260,.8f,.82f,sampleRate);
   eq[2].setup(false,false,1800,-1.05f,.72f,sampleRate);
   eq[3].setup(true,true,4200,-1.2f,.707f,sampleRate);
-  const float ms[4]={17,29,43,59};for(unsigned i=0;i<4;i++)taps[i]=std::clamp(unsigned(ms[i]*sampleRate/1000.f),1u,roomMask);
+  const float ms[7]={17,29,43,59,83,121,163};for(unsigned i=0;i<7;i++)taps[i]=std::clamp(unsigned(ms[i]*sampleRate/1000.f),1u,roomMask);
   roomCoef=1-std::exp(-2*pi*2800.f/sampleRate);roomBassCoef=1-std::exp(-2*pi*145.f/sampleRate);
-  releaseCoef=std::exp(-1.f/(sampleRate*.075f));
+  releaseCoef=std::exp(-1.f/(sampleRate*.075f));roomPanicDecay=std::exp(-1.f/(sampleRate*.012f));
  }
 public:
  bool load(const uint8_t* p,size_t bytes){
@@ -194,7 +194,7 @@ public:
   p->voiceLimit=128;p->studio=true;p->mechanics.shareFrom(mechanics);p->setRate(48000);return p;
  }
  void setRate(unsigned rate){sampleRate=std::clamp(rate,8000u,192000u);setup();reset();mechanics.setRate(sampleRate,studio);}
- void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;room.fill({});roomCursor=0;roomTone={};roomBass={};for(auto& f:eq)f.clear();}
+ void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;room.fill({});roomCursor=0;roomTone={};roomBass={};stage=sound.depth/100.f;roomPanic=1;roomMuted=false;for(auto& f:eq)f.clear();}
  unsigned active()const{unsigned n=0;for(auto& v:voices)if(v.alive)n++;return n;}
  uint64_t lost()const{return dropped;}
  void event(int status,int a,int b){
@@ -213,6 +213,7 @@ public:
   }
   if(command==0x80||(command==0x90&&b==0)){mechanics.noteOff(ch,a,b);for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held){v.held=false;if(!sustain[ch])dampVoice(v);}return;}
   if(command!=0x90||a<21||a>108)return;
+  if(roomMuted){room.fill({});roomTone={};roomBass={};roomMuted=false;roomPanic=1;}
   // One natural recorded take per note. The original source already
   // balances the layers; never blend slightly different string phases.
   float effective=b-18.f*soft[ch];
@@ -223,7 +224,10 @@ public:
   Voice* v=nullptr;for(unsigned i=0;i<voiceLimit;i++)if(!voices[i].alive){v=&voices[i];break;}
   if(!v){for(unsigned i=0;i<voiceLimit;i++)if(voices[i].releasing&&voices[i].gain<.00015f){v=&voices[i];break;}}
   if(!v){++dropped;return;}
-  float vel=b/127.f,position=std::clamp((a-64)/43.f,-1.f,1.f)*(a<48?.12f:.22f);
+  float vel=b/127.f,depth=sound.depth/100.f;
+  // A fixed physical keyboard perspective; no position jumps on held notes.
+  const float registerPan=std::clamp((a-64)/43.f,-1.f,1.f);
+  const float position=registerPan*(.20f+.42f*depth)*(a<45?.65f:1.f);
   const auto& tuning=keyInfo[layer][a];
   float fundamental=440.f*std::exp2((a-69)/12.f);
   // Noct already supplies a gentle harmonic profile. Apply a restrained
@@ -235,12 +239,15 @@ public:
   v->attack=v->target/(sampleRate*(.0018f+.002f*(1-vel)));
   v->coef=1-std::exp(-2*pi*hz/sampleRate);
   v->left=std::cos((position+1)*pi/4)*1.41421356f;v->right=std::sin((position+1)*pi/4)*1.41421356f;
-  v->width=.58f+.34f*smooth((a-33)/36.f);
+  v->width=.55f+(.32f+.20f*depth)*smooth((a-33)/36.f);
+  // Soft attacks and the resonant bass receive more indirect sound.
+  // Bright attacks retain their close perspective and localization.
+  v->roomSend=.75f+.40f*(1.f-vel)+.18f*(1.f-smooth((a-40)/40.f));
  }
- void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;}
+ void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;roomMuted=true;}
  void render(float* out,int frames){
   for(int i=0;i<frames;i++){
-   ++playedFrames;Stereo x{};
+   ++playedFrames;Stereo x{},send{};
    for(unsigned j=0;j<voiceLimit;j++){auto& v=voices[j];if(!v.alive)continue;
     Stereo a=v.sample.next();if(!v.sample.zone){v={};continue;}
     if(v.releasing)v.gain*=v.release;else v.gain=std::min(v.target,v.gain+v.attack);
@@ -249,20 +256,31 @@ public:
     v.pole2.l+=v.coef*(v.pole1.l-v.pole2.l);v.pole2.r+=v.coef*(v.pole1.r-v.pole2.r);
     float l=.84f*v.pole1.l+.16f*v.pole2.l,r=.84f*v.pole1.r+.16f*v.pole2.r;
     float mid=.5f*(l+r),side=.5f*(l-r)*v.width;
-    x.l+=(mid+side)*v.gain*v.left;x.r+=(mid-side)*v.gain*v.right;
+    const float left=(mid+side)*v.gain*v.left,right=(mid-side)*v.gain*v.right;
+    x.l+=left;x.r+=right;send.l+=left*v.roomSend;send.r+=right*v.roomSend;
    }
    for(auto& f:eq)x=f.process(x);
-   // Two close stereo perspectives: actual stereo recording plus diffuse,
-   // band-limited early reflections. No feedback loop and no dry latency.
-   roomTone.l+=roomCoef*(x.l-roomTone.l);roomTone.r+=roomCoef*(x.r-roomTone.r);
+   // MIDI-controlled virtual room. The note position is in the direct
+   // stereo field; a band-limited indirect bus adds depth without delaying it.
+   // No Haas-delayed dry copy: bass stays anchored and mono compatibility is
+   // preserved. The late reflections recirculate weakly, with damped feedback.
+   stage+=.001f*(sound.depth/100.f-stage);
+   const auto a=room[(roomCursor-taps[0])&roomMask],b=room[(roomCursor-taps[1])&roomMask],c=room[(roomCursor-taps[2])&roomMask],d=room[(roomCursor-taps[3])&roomMask];
+   const auto e=room[(roomCursor-taps[4])&roomMask],f=room[(roomCursor-taps[5])&roomMask],g=room[(roomCursor-taps[6])&roomMask];
+   roomTone.l+=roomCoef*(send.l+.12f*f.r+.06f*g.l-roomTone.l);
+   roomTone.r+=roomCoef*(send.r+.12f*g.l+.06f*f.r-roomTone.r);
    roomBass.l+=roomBassCoef*(roomTone.l-roomBass.l);roomBass.r+=roomBassCoef*(roomTone.r-roomBass.r);
    room[roomCursor]={roomTone.l-roomBass.l,roomTone.r-roomBass.r};
-   const auto a=room[(roomCursor-taps[0])&roomMask],b=room[(roomCursor-taps[1])&roomMask],c=room[(roomCursor-taps[2])&roomMask],d=room[(roomCursor-taps[3])&roomMask];
-   x.l+=.065f*a.l+.036f*b.r+.022f*c.l+.018f*d.r;
-   x.r+=.065f*b.r+.036f*a.l+.022f*d.r+.018f*c.l;roomCursor=(roomCursor+1)&roomMask;
+   if(roomMuted)roomPanic*=roomPanicDecay;
+   const float wet=(.23f+1.38f*stage)*roomPanic;
+   x.l+=wet*(.061f*a.l+.032f*b.r+.025f*c.l+.020f*d.r+.019f*e.l+.013f*f.r+.009f*g.l);
+   x.r+=wet*(.061f*b.r+.032f*a.l+.025f*d.r+.020f*c.l+.019f*e.r+.013f*g.l+.009f*f.r);
+   roomCursor=(roomCursor+1)&roomMask;
    const auto detail=mechanics.next();const auto coloration=soundNext();x.l+=detail.l+coloration.l;x.r+=detail.r+coloration.r;
    // Keep float headroom for the separate offline mastering pass.
    if(studio){out[2*i]=x.l;out[2*i+1]=x.r;continue;}
+   // Recover modest monitoring level without changing the studio mix or ceiling.
+   x.l*=1.33f;x.r*=1.33f;
    // Same verified stereo-linked 64-frame lookahead as the prototype.
    const Stereo old=delay[cursor];float peak=std::max(std::abs(x.l),std::abs(x.r));
    for(const auto& z:delay)peak=std::max(peak,std::max(std::abs(z.l),std::abs(z.r)));

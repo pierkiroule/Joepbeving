@@ -69,4 +69,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="test-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "O•° · Prototype Android ${GITHUB_RUN_NUMBER}" --notes "O•° : Studio : enregistrement MIDI, timeline et tags, écoute et mastering hors temps réel, export WAV 24 bits, projets et sauvegarde JSON. Sauvegardez vos projets avant toute désinstallation. Android 10+. Tests audio natifs. Signature de test : une réinstallation peut être nécessaire au prochain APK." O-Piano-sensible.apk SHA256SUMS
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "O•° · Prototype Android ${GITHUB_RUN_NUMBER}" --notes "O•° : piano sensible, 161 prises de mécanique, scène stéréo pilotée par les notes MIDI, matière et mouvement paramétrables, studio et mastering hors temps réel, export WAV 24 bits et sauvegarde JSON. Sauvegardez vos projets avant toute désinstallation. Android 10+. Tests audio natifs. Signature de test : une réinstallation peut être nécessaire au prochain APK." O-Piano-sensible.apk SHA256SUMS
