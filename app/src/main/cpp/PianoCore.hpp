@@ -16,6 +16,7 @@ struct Stereo {float l=0,r=0;};
 #include "SoundDesign.hpp"
 #include "Resonance.hpp"
 #include "Room.hpp"
+#include "Ambience.hpp"
 namespace organique {
 struct Zone {int lo=0,hi=0,root=0,layer=0; std::vector<int16_t> pcm;float trim=1;};
 struct Sample {
@@ -81,7 +82,7 @@ class PianoCore {
  std::array<bool,16> sustain{};std::array<float,16> soft{};
  std::array<int,16> pedal{};Mechanics mechanics;uint64_t playedFrames=0;
  unsigned sampleRate=48000;int tuningHz=440;double tuningRatio=1.;
- SoundDesign sound{};uint32_t soundCode=defaultSound;ToneDesign tone{};uint32_t toneCode=defaultTone;
+ SoundDesign sound{};uint32_t soundCode=defaultSound;ToneDesign tone{};uint32_t toneCode=defaultTone;uint32_t ambienceCode=0;
  float feltOpen=1,feltDarken=0;   // 0..1 voicing, smoothed at note start only
  Sympathetic sympathetic;bool resActive=false;
  struct Particle {Sample sample;float gain=0,level=0,attack=0,decay=0,pan=0,coef=0;Stereo filtered{};int channel=0;};
@@ -161,6 +162,7 @@ class PianoCore {
  }
  std::array<StereoEQ,4> eq{};
  Room hall;
+ Ambience ambience;
  float stage=.55f;bool roomMuted=false;
  // Pre-delay and four discrete early reflections. The room answers after the
  // direct sound instead of with it: no delayed copy of the dry signal is ever
@@ -234,6 +236,7 @@ class PianoCore {
   eq[2].setup(false,false,1800,-1.05f,.72f,sampleRate);
   eq[3].setup(true,true,4200,-1.2f,.707f,sampleRate);
   hall.setRate(sampleRate);
+  ambience.setRate(sampleRate);
   preTap=std::clamp(unsigned(.011f*sampleRate),1u,preMask/2);
   const float early[4]={.004f,.007f,.012f,.019f};
   for(unsigned i=0;i<4;i++)earlyTap[i]=std::clamp(preTap+unsigned(early[i]*sampleRate),1u,preMask);
@@ -305,6 +308,7 @@ public:
   if(next.texture!=sound.texture||next.textureAmount==0)grain.decay=.97f;
   sound=next;soundCode=code;mechanics.setLevel(sound.mechanics/66.f);updateResonance();
  }
+ void setAmbience(uint32_t code){ambienceCode=code;ambience.set(code);}
  unsigned resonanceLines()const{return sympathetic.active();}
  float resonanceLevel()const{return sympathetic.level();}
  unsigned generatedParticles()const{return particleCount;}
@@ -321,7 +325,7 @@ public:
   p->voiceLimit=128;p->studio=true;p->mechanics.shareFrom(mechanics);p->setRate(48000);return p;
  }
  void setRate(unsigned rate){sampleRate=std::clamp(rate,8000u,192000u);setup();reset();mechanics.setRate(sampleRate,studio);}
- void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;hall.clear();hall.setDepth(sound.depth/100.f);pre.fill({});preCursor=0;stage=sound.depth/100.f;roomMuted=false;sympathetic.clear();resActive=false;for(auto& f:eq)f.clear();}
+ void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;hall.clear();hall.setDepth(sound.depth/100.f);pre.fill({});preCursor=0;stage=sound.depth/100.f;roomMuted=false;ambience.clear();ambience.mute(false);sympathetic.clear();resActive=false;for(auto& f:eq)f.clear();}
  unsigned active()const{unsigned n=0;for(auto& v:voices)if(v.alive)n++;return n;}
  uint64_t lost()const{return dropped;}
  void event(int status,int a,int b){
@@ -340,7 +344,7 @@ public:
   }
   if(command==0x80||(command==0x90&&b==0)){mechanics.noteOff(ch,a,b);for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held){v.held=false;if(!sustain[ch])dampVoice(v,b);}updateResonance();return;}
   if(command!=0x90||a<21||a>108)return;
-  if(roomMuted){hall.clear();pre.fill({});roomMuted=false;}
+  if(roomMuted){hall.clear();pre.fill({});roomMuted=false;ambience.mute(false);}
   // The recorded take nearest to this dynamic plays the note. See Voicing.hpp
   // for why two takes are never summed.
   const float effective=std::clamp(float(b)-18.f*soft[ch],1.f,127.f);
@@ -395,7 +399,7 @@ public:
   }
   updateResonance();
  }
- void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;roomMuted=true;hall.panic();sympathetic.panic();pre.fill({});resActive=false;}
+ void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;roomMuted=true;hall.panic();ambience.mute(true);sympathetic.panic();pre.fill({});resActive=false;}
  void render(float* out,int frames){
   for(int i=0;i<frames;i++){
    ++playedFrames;Stereo x{},send{};
@@ -447,6 +451,9 @@ public:
    x.l+=tail.l;x.r+=tail.r;
    if(!(playedFrames&63u))hall.flush();
    const auto detail=mechanics.next();const auto coloration=soundNext();x.l+=detail.l+coloration.l;x.r+=detail.r+coloration.r;
+   // The beds sit under everything and go through the same ceiling, so they can
+   // never push the piano past it.
+   const Stereo bed=ambience.next();x.l+=bed.l;x.r+=bed.r;
    // Keep float headroom for the separate offline mastering pass.
    if(studio){out[2*i]=x.l;out[2*i+1]=x.r;continue;}
    // Recover modest monitoring level without changing the studio mix or ceiling.

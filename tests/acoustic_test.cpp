@@ -406,6 +406,65 @@ int main(int argc,char** argv){
  }
 
  p.setTone(organique::defaultTone);p.setSound(organique::defaultSound);p.reset();
+ // ---- 9. Ambience beds ---------------------------------------------------
+ {
+  // A bed is judged like a room: present, quiet, wide, and alive. Three
+  // numbers catch what a slider cannot promise.
+  auto measure=[&](uint32_t code){
+   p.setAmbience(code);p.reset();
+   const auto c=record(p,[](int){},400);
+   assert(c.finite);
+   double ll=0,rr=0,lr=0;
+   for(size_t i=0;i+1<c.audio.size();i+=2){ll+=double(c.audio[i])*c.audio[i];rr+=double(c.audio[i+1])*c.audio[i+1];lr+=double(c.audio[i])*c.audio[i+1];}
+   // Three bands, mono, normalised: a fire lives below 200 Hz, a record and a
+   // shower above 2 kHz, and only their behaviour over time tells those apart.
+   double low=0,mid=0,high=0,lp1=0,lp2=0;
+   const double a1=1-std::exp(-2*organique::pi*200.0/48000),a2=1-std::exp(-2*organique::pi*2000.0/48000);
+   for(size_t i=0;i+1<c.audio.size();i+=2){
+    const double v=.5*(c.audio[i]+c.audio[i+1]);
+    lp1+=a1*(v-lp1);lp2+=a2*(v-lp2);
+    low+=lp1*lp1;mid+=(lp2-lp1)*(lp2-lp1);high+=(v-lp2)*(v-lp2);
+   }
+   const double total=low+mid+high+1e-30;
+   // Window to window, 100 ms: a fire breathes, a record does not.
+   std::vector<double> w;
+   for(size_t i=0;i+9600<c.audio.size();i+=9600){
+    double e=0;for(size_t j=i;j<i+9600;j++)e+=double(c.audio[j])*c.audio[j];
+    w.push_back(10*std::log10(e/9600+1e-20));
+   }
+   double m=0;for(double v:w)m+=v;m/=w.size();
+   double sd=0;for(double v:w)sd+=(v-m)*(v-m);
+   return std::array<double,6>{db(rms(c.audio)),double(c.peak),lr/std::sqrt(ll*rr+1e-30),
+                               low/total,high/total,std::sqrt(sd/w.size())};
+  };
+  const auto vinyl=measure(100),fire=measure(100u<<7),rain=measure(100u<<14);
+  for(const auto& x:{vinyl,fire,rain}){
+   assert(x[0]>-52&&x[0]<-28);   // heard under the piano, never over it
+   assert(x[1]<.20);             // a bed, not a source
+   assert(std::abs(x[2])<.20);   // two decorrelated sides, not a mono hiss
+  }
+  assert(fire[3]>.50);           // the fire is low and warm
+  assert(rain[4]>.40);           // the rain is a sheet of high noise
+  assert(vinyl[4]>.40);          // a record surface is bright and thin
+  assert(fire[5]>.8);            // the fire swells
+  assert(rain[5]>.8);            // the rain gusts
+  assert(vinyl[5]<.8);           // the record turns steadily
+  // All three together under a full chord must still respect the ceiling.
+  p.setAmbience(100u|(100u<<7)|(100u<<14));p.reset();
+  p.event(0x90,36,127);p.event(0x90,48,127);p.event(0x90,60,127);p.event(0x90,72,127);
+  const auto loud=record(p,[](int){},200);
+  assert(loud.finite&&loud.peak<.79);
+  // A panic stops the beds too, and the next note brings them back.
+  p.panic();
+  record(p,[](int){},50);              // let the tail fade out
+  const auto after=record(p,[](int){},200);
+  assert(rms(after.audio)<1e-6);
+  p.setAmbience(0);p.reset();
+  std::cout<<"Ambience: vinyl "<<vinyl[0]<<" dB (spread "<<vinyl[5]<<"), fire "<<fire[0]
+           <<" dB low "<<fire[3]<<" spread "<<fire[5]<<", rain "<<rain[0]<<" dB high "
+           <<rain[4]<<" spread "<<rain[5]<<"; together with a full chord peak "<<loud.peak<<"\n";
+ }
+
  std::cout<<"Acoustic realism: continuous velocity, sympathetic strings, felt voicing, "
             "action noise, organic variation, depth and release dynamics verified.\n";
 }
