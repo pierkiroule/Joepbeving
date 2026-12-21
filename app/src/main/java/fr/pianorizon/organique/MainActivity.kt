@@ -2,6 +2,7 @@ package fr.pianorizon.organique
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
 import android.graphics.Color
 import android.graphics.Typeface
 import android.graphics.drawable.GradientDrawable
@@ -37,6 +38,9 @@ class MainActivity : Activity() {
     private lateinit var activate: Button
     private lateinit var restore: Button
     private lateinit var listen: Button
+    private lateinit var record: Button
+    private lateinit var studio: Button
+    private val recorder=TakeRecorder()
     private var device: MidiDevice? = null
     private var source: MidiOutputPort? = null
     private var sink: MidiInputPort? = null
@@ -103,7 +107,7 @@ class MainActivity : Activity() {
         if (loaded && usbMidi() != null && device == null) connectMidi()
     }
     override fun onStop() {
-        started = false; cancelPreview(); ui.removeCallbacks(refresh)
+        finishRecording(false);started = false; cancelPreview(); ui.removeCallbacks(refresh)
         audio.unregisterAudioDeviceCallback(audioCallback); midi?.unregisterDeviceCallback(midiCallback)
         disconnectMidi(true); if (loaded) Native.stop(); preferredRoute = 0
         super.onStop()
@@ -124,7 +128,9 @@ class MainActivity : Activity() {
         add(label("Le piano sensible", 23f), 6)
         add(label("Piano feutré stéréo · moteur natif", 13f, muted), 32)
         status = label("Préparation des échantillons stéréo…",18f); add(status, 18)
-        listen = button("Écouter la démo",true) { preview() }; add(listen,10)
+        record = button("Enregistrer",true) { if(recorder.isRunning())finishRecording(true) else startRecording() }; add(record,10)
+        studio = button("Mon Studio") { openStudio(null) }; add(studio,10)
+        listen = button("Écouter la démo") { preview() }; add(listen,10)
         connect = button("Connecter le piano") { connectMidi() }; add(connect, 10)
         activate = button("Activer O•°") { activateLocal() }; add(activate,10)
         restore = button("Restaurer le piano") { cancelPreview(); restoreLocal(); Native.panic(); if (localMuted) status.text = "Restauration impossible. Réactive Local Control sur le clavier." else status.text = "Piano original restauré."; updateButtons() }; add(restore,28)
@@ -178,7 +184,7 @@ class MainActivity : Activity() {
                 try {
                     val from=opened.openOutputPort(0) ?: error("Port MIDI entrant indisponible")
                     device=opened;source=from;sink=if(info.inputPortCount>0) opened.openInputPort(0) else null
-                    val parser=MidiParser { s,a,b -> if(receiving){Native.event(s,a,b);if((s and 0xf0)==0x90 && b>0)noteCount.incrementAndGet()} }
+                    val parser=MidiParser { s,a,b -> if(receiving){recorder.observe(s,a,b);Native.event(s,a,b);if((s and 0xf0)==0x90 && b>0)noteCount.incrementAndGet()} }
                     source!!.connect(object: MidiReceiver(){ override fun onSend(msg:ByteArray,offset:Int,count:Int,timestamp:Long){if(receiving)parser.feed(msg,offset,count)} })
                     noteCount.set(0);receiving=false;status.text="MIDI connecté. Vérification de la sortie audio…"
                     ui.postDelayed({if(token==generation && device!=null && started){if(isClavinova(name)&&confirmedUsbRoute()&&sink!=null)activateLocal() else {status.text="MIDI connecté. Vérifie la sortie puis active O•°.";updateButtons()}}},450)
@@ -205,7 +211,7 @@ class MainActivity : Activity() {
         updateButtons()
     }
     private fun restoreLocal() {
-        receiving=false
+        finishRecording(false);receiving=false
         if (localMuted) {
             try { val p=sink ?: error("Port fermé");p.send(byteArrayOf(0xb0.toByte(),122,127),0,3);localMuted=false }
             catch(_:Exception){ /* Keep flag for the manual recovery message. */ }
@@ -216,7 +222,7 @@ class MainActivity : Activity() {
         if(restoreFirst)restoreLocal()
         if(loaded)Native.panic()
         runCatching{source?.close()};runCatching{sink?.close()};runCatching{device?.close()}
-        source=null;sink=null;device=null;name=""
+        source=null;sink=null;device=null;name="";recorder.resetControls()
         updateButtons()
     }
     private fun idleStatus():String = when {
@@ -240,17 +246,40 @@ class MainActivity : Activity() {
         previewPlaying=true;status.text="Écoute de O•° · 29 secondes."
         updateButtons()
     }
+    private fun openStudio(id:String?) {
+        val intent=Intent(this,StudioActivity::class.java);if(id!=null)intent.putExtra("take",id);startActivity(intent)
+    }
+    private fun startRecording(){
+        if(!receiving||!loaded||busy)return
+        cancelPreview();recorder.start();status.text="Enregistrement MIDI · Joue librement.";updateButtons()
+    }
+    private fun finishRecording(open:Boolean){
+        if(!recorder.isRunning())return
+        val t=recorder.stop()
+        if(t!=null){
+            try{TakeStore.save(this,t);status.text="Prise enregistrée.";if(open)openStudio(t.id)}
+            catch(e:Exception){status.text="Impossible de sauvegarder la prise : ${e.message}"}
+        }else status.text="Aucune note enregistrée."
+        updateButtons()
+    }
     private fun updateButtons() {
         if(!::connect.isInitialized)return
-        connect.isEnabled=loaded&&!busy
+        connect.isEnabled=loaded&&!busy&&!recorder.isRunning()
         activate.isEnabled=loaded&&!busy&&device!=null&&!receiving
         restore.isEnabled=loaded&&(receiving||localMuted)
-        listen.isEnabled=loaded&&!busy
+        listen.isEnabled=loaded&&!busy&&!recorder.isRunning()
+        record.isEnabled=recorder.isRunning()||(loaded&&!busy&&receiving)
+        studio.isEnabled=loaded&&!busy&&!recorder.isRunning()
+        record.text=if(recorder.isRunning())"Arrêter et produire" else "Enregistrer"
         listen.text=if(previewPlaying) "Arrêter la démo" else "Écouter la démo"
-        for(b in listOf(connect,activate,restore,listen))b.alpha=if(b.isEnabled)1f else .38f
+        for(b in listOf(connect,activate,restore,listen,record,studio))b.alpha=if(b.isEnabled)1f else .38f
     }
     private fun updateMetrics() {
         if(!loaded)return
+        if(recorder.isRunning()){
+            if(recorder.isCapped()||recorder.elapsed()>=TakeStore.maxDuration){finishRecording(false)}
+            else { val sec=recorder.elapsed()/1_000_000;record.text=String.format(Locale.FRANCE,"Arrêter · %d:%02d",sec/60,sec%60) }
+        }
         val d=Native.stats()
         if(previewPlaying&&(d[0]==0||d[12]==0)){
             previewPlaying=false;status.text=if(d[0]==0)"Démo interrompue. Réessaie." else idleStatus();updateButtons()

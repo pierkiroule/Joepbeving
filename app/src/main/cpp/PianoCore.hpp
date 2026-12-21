@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <cstring>
 #include <vector>
+#include <memory>
 
 namespace organique {
 constexpr float pi=3.14159265358979323846f;
@@ -43,12 +44,13 @@ struct StereoEQ {
  Stereo process(Stereo x){Stereo y{b0*x.l+z1.l,b0*x.r+z1.r};z1={b1*x.l-a1*y.l+z2.l,b1*x.r-a1*y.r+z2.r};z2={b2*x.l-a2*y.l,b2*x.r-a2*y.r};return y;}
 };
 class PianoCore {
- std::vector<Zone> zones;
+ std::shared_ptr<const std::vector<Zone>> zones;
  std::array<std::array<const Zone*,128>,3> map{};
  struct KeyInfo {float pitch=1,trim=1;unsigned offset=0;};
  std::array<std::array<KeyInfo,128>,3> keyInfo{};
  unsigned bankRate=44100;
- std::array<Voice,64> voices{};
+ std::array<Voice,128> voices{};
+ unsigned voiceLimit=64;bool studio=false;
  std::array<bool,16> sustain{};std::array<float,16> soft{};
  unsigned sampleRate=48000;
  std::array<StereoEQ,4> eq{};
@@ -93,13 +95,20 @@ public:
   }
   if(at!=bytes)return false;
   for(int l=0;l<3;l++)for(int n=21;n<=108;n++)if(!covered[l][n])return false;
-  reset();zones=std::move(result);keyInfo=keyResult;bankRate=rate;
+  reset();zones=std::make_shared<const std::vector<Zone>>(std::move(result));keyInfo=keyResult;bankRate=rate;
   for(auto& x:map)x.fill(nullptr);
-  for(auto& z:zones)for(int n=z.lo;n<=z.hi;n++)map[z.layer][n]=&z;
+  for(const auto& z:*zones)for(int n=z.lo;n<=z.hi;n++)map[z.layer][n]=&z;
   setup();return true;
  }
- bool ready()const{return !zones.empty();}
- size_t zoneCount() const {return zones.size();}
+ bool ready()const{return zones&&!zones->empty();}
+ size_t zoneCount() const {return zones?zones->size():0;}
+ // Read-only bank metadata is immutable after load. The offline instance
+ // shares the recordings, not a byte of the real-time playback state.
+ std::unique_ptr<PianoCore> studioCopy()const {
+  if(!ready())return {};
+  auto p=std::make_unique<PianoCore>();p->zones=zones;p->map=map;p->keyInfo=keyInfo;p->bankRate=bankRate;
+  p->voiceLimit=128;p->studio=true;p->setRate(48000);return p;
+ }
  void setRate(unsigned rate){sampleRate=std::clamp(rate,8000u,192000u);setup();reset();}
  void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);delay.fill({});cursor=0;limiter=1;dropped=0;room.fill({});roomCursor=0;roomTone={};roomBass={};for(auto& f:eq)f.clear();}
  unsigned active()const{unsigned n=0;for(auto& v:voices)if(v.alive)n++;return n;}
@@ -121,8 +130,8 @@ public:
   int layer=effective<52?0:effective<86?1:2;
   const Zone* zone=map[layer][a];if(!zone)return;
   for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held)release(v,.025f);
-  Voice* v=nullptr;for(auto& x:voices)if(!x.alive){v=&x;break;}
-  if(!v){for(auto& x:voices)if(x.releasing&&x.gain<.00015f){v=&x;break;}}
+  Voice* v=nullptr;for(unsigned i=0;i<voiceLimit;i++)if(!voices[i].alive){v=&voices[i];break;}
+  if(!v){for(unsigned i=0;i<voiceLimit;i++)if(voices[i].releasing&&voices[i].gain<.00015f){v=&voices[i];break;}}
   if(!v){++dropped;return;}
   float vel=b/127.f,position=std::clamp((a-64)/43.f,-1.f,1.f)*(a<48?.12f:.22f);
   const auto& tuning=keyInfo[layer][a];
@@ -132,7 +141,7 @@ public:
   float hz=std::max(fundamental*2.15f,(2500.f+vel*2900.f)*(1.f-.23f*soft[ch]));
   *v={};v->note=a;v->channel=ch;v->held=true;v->alive=true;
   v->sample={zone,double(tuning.offset),double(bankRate)/sampleRate*std::exp2((a-zone->root)/12.0)*tuning.pitch,tuning.trim};
-  v->target=.60f*std::pow(vel,1.18f)*(1.f-.24f*soft[ch]);
+  v->target=(studio?.38f:.60f)*std::pow(vel,1.18f)*(1.f-.24f*soft[ch]);
   v->attack=v->target/(sampleRate*(.003f+.002f*(1-vel)));
   v->coef=1-std::exp(-2*pi*hz/sampleRate);
   v->left=std::cos((position+1)*pi/4)*1.41421356f;v->right=std::sin((position+1)*pi/4)*1.41421356f;
@@ -142,7 +151,7 @@ public:
  void render(float* out,int frames){
   for(int i=0;i<frames;i++){
    Stereo x{};
-   for(auto& v:voices){if(!v.alive)continue;
+   for(unsigned j=0;j<voiceLimit;j++){auto& v=voices[j];if(!v.alive)continue;
     Stereo a=v.sample.next();if(!v.sample.zone){v={};continue;}
     if(v.releasing)v.gain*=v.release;else v.gain=std::min(v.target,v.gain+v.attack);
     if(v.releasing&&v.gain<.00008f){v={};continue;}
@@ -161,6 +170,8 @@ public:
    const auto a=room[(roomCursor-taps[0])&roomMask],b=room[(roomCursor-taps[1])&roomMask],c=room[(roomCursor-taps[2])&roomMask],d=room[(roomCursor-taps[3])&roomMask];
    x.l+=.065f*a.l+.036f*b.r+.022f*c.l+.018f*d.r;
    x.r+=.065f*b.r+.036f*a.l+.022f*d.r+.018f*c.l;roomCursor=(roomCursor+1)&roomMask;
+   // Keep float headroom for the separate offline mastering pass.
+   if(studio){out[2*i]=x.l;out[2*i+1]=x.r;continue;}
    // Same verified stereo-linked 64-frame lookahead as the prototype.
    const Stereo old=delay[cursor];float peak=std::max(std::abs(x.l),std::abs(x.r));
    for(const auto& z:delay)peak=std::max(peak,std::max(std::abs(z.l),std::abs(z.r)));

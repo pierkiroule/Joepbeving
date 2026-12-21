@@ -12,4 +12,5 @@ object Native {
     external fun startDemo(): Boolean
     external fun stopDemo()
     external fun stats(): IntArray
+    external fun produce(events: LongArray, durationUs: Long, tags: LongArray, base: String): DoubleArray?
 }

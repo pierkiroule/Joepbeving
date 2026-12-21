@@ -34,6 +34,8 @@ jobs:
           /tmp/core-test app/src/main/assets/piano.bin
           g++ -std=c++17 -O2 tests/demo_test.cpp -o /tmp/demo-test
           /tmp/demo-test app/src/main/assets/piano.bin
+          g++ -std=c++17 -O3 tests/studio_test.cpp -o /tmp/studio-test
+          /tmp/studio-test app/src/main/assets/piano.bin
       - name: Compile Android APK
         run: gradle :app:assembleDebug --no-daemon
         env:
@@ -54,4 +56,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="test-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "O•° · Prototype Android ${GITHUB_RUN_NUMBER}" --notes "O•° : Noct-Salamander CC BY 3.0, 3 vélocités, accordage individuel, couleur douce. Démo native de 29 s sur USB-audio ou téléphone, sans MIDI. Android 10+. Tests audio natifs. Signature de test : une réinstallation peut être nécessaire au prochain APK." O-Piano-sensible.apk SHA256SUMS
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "O•° · Prototype Android ${GITHUB_RUN_NUMBER}" --notes "O•° : Studio : enregistrement MIDI, timeline et tags, écoute et mastering hors temps réel, export WAV 24 bits, projets et sauvegarde JSON. Sauvegardez vos projets avant toute désinstallation. Android 10+. Tests audio natifs. Signature de test : une réinstallation peut être nécessaire au prochain APK." O-Piano-sensible.apk SHA256SUMS

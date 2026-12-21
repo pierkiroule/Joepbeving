@@ -1,4 +1,5 @@
 #include "Demo.hpp"
+#include "Studio.hpp"
 #include <oboe/Oboe.h>
 #include <android/asset_manager.h>
 #include <android/asset_manager_jni.h>
@@ -101,3 +102,27 @@ extern "C" JNIEXPORT jboolean JNICALL Java_fr_pianorizon_organique_Native_startD
 }
 extern "C" JNIEXPORT void JNICALL Java_fr_pianorizon_organique_Native_stopDemo(JNIEnv*,jobject){engine.demoRequest=-1;}
 extern "C" JNIEXPORT jintArray JNICALL Java_fr_pianorizon_organique_Native_stats(JNIEnv* env,jobject){auto s=engine.stats();auto result=env->NewIntArray(s.size());env->SetIntArrayRegion(result,0,s.size(),s.data());return result;}
+
+extern "C" JNIEXPORT jdoubleArray JNICALL Java_fr_pianorizon_organique_Native_produce(JNIEnv* env,jobject,jlongArray eventData,jlong duration,jlongArray tagData,jstring path){
+ if(!eventData||!tagData||!path||!engine.piano.ready())return nullptr;
+ const auto n=env->GetArrayLength(eventData),m=env->GetArrayLength(tagData);
+ if(n<4||n%4||n>600000||m%2||m>256)return nullptr;
+ try{
+  std::vector<jlong> a(n),b(m);env->GetLongArrayRegion(eventData,0,n,a.data());
+  if(m)env->GetLongArrayRegion(tagData,0,m,b.data());
+  if(env->ExceptionCheck())return nullptr;
+  std::vector<organique::StudioEvent> events;events.reserve(n/4);
+  for(int i=0;i<n;i+=4){
+   if(a[i+1]<0||a[i+1]>255||a[i+2]<0||a[i+2]>127||a[i+3]<0||a[i+3]>127)return nullptr;
+   events.push_back({int64_t(a[i]),int(a[i+1]),int(a[i+2]),int(a[i+3])});
+  }
+  std::vector<organique::StudioTag> tags;tags.reserve(m/2);
+  for(int i=0;i<m;i+=2){if(b[i+1]<0||b[i+1]>9)return nullptr;tags.push_back({int64_t(b[i]),int(b[i+1])});}
+  const char* chars=env->GetStringUTFChars(path,nullptr);if(!chars)return nullptr;
+  std::string base(chars);env->ReleaseStringUTFChars(path,chars);
+  const auto r=organique::produce(engine.piano,events,int64_t(duration),tags,base);
+  if(!r.ok)return nullptr;
+  const jdouble result[]={r.lufs,r.peak,r.gain,r.seconds,r.lost};
+  auto out=env->NewDoubleArray(5);if(out)env->SetDoubleArrayRegion(out,0,5,result);return out;
+ }catch(...){return nullptr;}
+}
