@@ -6,3 +6,10 @@ O•° modifications: select 90 recordings in layers 3,7,10; convert to 44.1 kHz
 Not an actual felt-piano recording or a recording of the instrument owned by Joep Beving.
 
 161 additional recordings from the same licensed Noct V6.3 archive: 88 key/hammer releases, 69 damped string releases and 4 pedal sounds. Resampled to stereo 44.1 kHz PCM 16-bit. Triggered by MIDI, with additional processed sympathetic tails. Optional motion uses the same piano recordings; vinyl/twig textures are procedurally synthesized.
+
+Milieu vivant •° — 28 micro-fragments de prises CC0 1.0, adaptés à 16 kHz mono, filtrés, normalisés et fondus; pas de boucles intégrales.
+Sources et offsets individuels : scripts/milieu-manifest.json. Miroir utilisé :
+https://github.com/BrenoBertucci/Terrarium/tree/aadc04b5cba78c555f367887a6ecfddae8224f93/assets/audio
+Fantozzi (grass/sand), TinyWorlds (Forest Ambience), isaiah658 (Ambient Bird Sounds), Siobhan Leachman (Chorus Cicada), Ylmir (Rain), RandomMind (Sea and river waves), PagDev (Fireplace).
+https://creativecommons.org/publicdomain/zero/1.0/
+Les cueillettes personnelles restent sur l'appareil (grains uniquement) et dans les sauvegardes Studio des prises qui les utilisent.

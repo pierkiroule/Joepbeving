@@ -11,10 +11,12 @@ object Native {
     external fun setTuning(hz: Int)
     external fun setTone(code: Int)
     external fun setAmbience(code: Int)
+    external fun setMilieu(code: Int)
+    external fun loadPersonal(data: ByteArray): Boolean
     external fun event(status: Int, a: Int, b: Int)
     external fun panic()
     external fun startDemo(): Boolean
     external fun stopDemo()
     external fun stats(): IntArray
-    external fun produce(events: LongArray, durationUs: Long, tags: LongArray, sound: Int, tuningHz: Int, tone: Int, ambience: Int, base: String): DoubleArray?
+    external fun produce(events: LongArray, durationUs: Long, tags: LongArray, sound: Int, tuningHz: Int, tone: Int, ambience: Int, milieu: Int, personal: ByteArray, base: String): DoubleArray?
 }

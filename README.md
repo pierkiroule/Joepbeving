@@ -53,3 +53,27 @@ Pour générer un aperçu fidèle à l'app : `g++ -std=c++17 -O3 scripts/render_
 - Mesuré à vélocité 45, sur une note : le haut de l'attaque reste à 0,0059 contre 0,0070 pour le piano ouvert (85 % de son éclat), le haut du corps tombe à 0,0033 contre 0,0084 (39 %), et la crête d'attaque reste à 0,0335 contre 0,0448 : la surface brille, le corps est feutré, l'attaque reste douce. Le test vérifie les trois à la fois, parce que juger la note entière d'un seul tenant revient à moyenner ces deux comportements et à ne garder que « le feutre est plus sombre ». La mécanique réelle dispose de présence, distribution stéréo et hauteur des seuls bruits non tonaux (±4 demi-tons). Les résonances restent accordées au diapason.
 - Les effets de particules regroupent les reflets d’octave, arpèges sur les notes maintenues et trois grains procéduraux (vinyle, brindilles, braises). Les grains sont plus présents et peuvent apparaître pendant les touches tenues, sans bruit permanent au repos. Les réglages font partie de la prise, modifiables avant reproduction.
 - Mastering : quatre filtres biquads stéréo à coefficients communs interpolés progressivement, grave ramené vers le centre avec filtre sur la seule composante latérale, réduction douce des excès de side hors phase, réverbération additionnelle moins forte. Le contrôle de crête -3 dBTP demeure. Cette protection n’implique pas que toute chaîne de diffusion sera exempte de distorsion.
+
+### Milieu vivant •° (MVP)
+
+Une palette indépendante du timbre piano, désactivée par défaut. Sélectionne une
+ou plusieurs familles (fibres, animaux, eau, feu, cueillettes), puis dose la présence,
+la vitalité et la résonance. Le moteur utilise 28 grains courts issus de sons CC0
+(voir `scripts/milieu-manifest.json`), moins de 226 Ko. Aucune boucle de fond.
+Les événements MIDI déclenchent un premier fragment après 150–330 ms et des
+réponses espacées pendant le jeu. La densité d'attaques espace les grains, le
+sidechain préserve le piano, les filtres résonnent à l'octave d'une note jouée
+au diapason choisi. Panoramique stéréo, fondu et espace commun; pas de note
+supplémentaire indépendante. Les prises personnelles restent naturellement
+possiblement tonales : la résonance ne constitue pas un correcteur de hauteur.
+
+« Cueillir » enregistre cinq secondes sur demande, en RAM à 16 kHz. Les fenêtres
+énergétiques non chevauchantes fournissent jusqu'à huit grains de 300 ms. La
+palette conserve une cueillette à la fois (la suivante la remplace); aucune
+prise brute n'est enregistrée. L'écoute du piano est interrompue le temps de
+la capture, sans monitorage micro, puis rétablie. Autorisation micro facultative.
+Les prises MIDI conservent leur sélection et une copie des grains personnels
+pour reproduire la matière en Studio, même après remplacement/effacement de
+la cueillette dans la palette. Le projet JSON contient donc ces courts sons
+personnels lorsqu'ils sont utilisés. La palette du Studio permet de modifier
+leur dosage, et les anciens projets restent compatibles (milieu inactif).
