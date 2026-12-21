@@ -24,7 +24,14 @@ inline float softVelocity(float velocity,float soft){return velocity-18.f*std::c
 // timbre step it would smooth. Continuity comes from the velocity-driven
 // voicing instead (see PianoCore::cutoff).
 constexpr float layerEdge[2]={52.f,86.f};
-inline int primaryLayer(float eff){return eff<layerEdge[0]?0:eff<layerEdge[1]?1:2;}
+// jitter is added to the effective velocity before the comparison, so a player
+// sitting exactly on a boundary does not get the same take every time. The
+// seam stops being a threshold one can hear and becomes part of the note-to-note
+// variation of a real action.
+inline int primaryLayer(float eff,float jitter=0.f){
+ const float e=eff+jitter;
+ return e<layerEdge[0]?0:e<layerEdge[1]?1:2;
+}
 
 // Felt is a continuous voicing, not a second instrument: it darkens the
 // spectrum, slows the hammer contact and trims a little level. 0 is the
