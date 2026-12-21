@@ -8,6 +8,10 @@ import android.content.pm.PackageManager
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Handler
+import android.os.Looper
+import android.view.Gravity
+import android.widget.Toast
 import android.util.AtomicFile
 import android.widget.Button
 import android.widget.CheckBox
@@ -53,7 +57,44 @@ object MilieuSettings {
         }
         return !buf.hasRemaining()
     }
-    fun open(a:Activity,initial:Int,personal:ByteArray,change:(Int)->Unit,capture:(()->Unit)?=null,clear:(()->Unit)?=null){
+    fun open(a:Activity,initial:Int,personal:ByteArray,change:(Int)->Unit,capture:(()->Unit)?=null,clear:(()->Unit)?=null,
+             audition:((Int,Int)->Boolean)?=null,stopAudition:(()->Unit)?=null,beforeAudition:(()->Unit)?=null):AlertDialog {
+        val factory=runCatching{a.assets.open("milieu.bin").use{GrainBank.decode(it.readBytes(),false)}}.getOrDefault(emptyList())
+        val families=(factory+GrainBank.decode(personal,true)).groupBy{it.family}
+        val studioPlayer=GrainAudition()
+        val previewUi=Handler(Looper.getMainLooper())
+        var previewDialog:AlertDialog?=null
+        fun stopListening(){previewUi.removeCallbacksAndMessages(null);stopAudition?.invoke();studioPlayer.stop()}
+        fun listen(family:Int,index:Int):Boolean{
+            val grain=families[family]?.getOrNull(index)?:return false
+            beforeAudition?.invoke()
+            val ok=audition?.invoke(family,index)?:studioPlayer.play(grain)
+            if(!ok)Toast.makeText(a,"Préécoute audio indisponible.",Toast.LENGTH_SHORT).show()
+            return ok
+        }
+        fun openGrains(family:Int,title:String){
+            stopListening()
+            val grains=families[family].orEmpty();if(grains.isEmpty())return
+            val d=a.resources.displayMetrics.density
+            val content=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding((20*d).toInt(),(8*d).toInt(),(20*d).toInt(),(8*d).toInt())}
+            val caption=TextView(a).apply{text="Écoute brute · sans résonance ni piano";textSize=14f}
+            content.addView(caption)
+            fun playAt(index:Int,sequence:Boolean){
+                if(index>=grains.size||previewDialog?.isShowing!=true){caption.text="Écoute terminée.";return}
+                caption.text="Grain ${index+1} / ${grains.size} · ${grains[index].durationMs} ms"
+                if(listen(family,index)&&sequence)previewUi.postDelayed({playAt(index+1,true)},grains[index].durationMs+230L)
+            }
+            content.addView(Button(a).apply{text="▶ Écouter la famille";isAllCaps=false;setOnClickListener{stopListening();playAt(0,true)}})
+            grains.forEachIndexed{index,g->
+                content.addView(Button(a).apply{text="▶ Grain ${index+1} · ${g.durationMs} ms";isAllCaps=false;setOnClickListener{stopListening();playAt(index,false)}})
+            }
+            val child=AlertDialog.Builder(a).setTitle(title).setView(ScrollView(a).apply{addView(content)})
+                .setPositiveButton("Fermer",null).setNeutralButton("Arrêter",null).create()
+            previewDialog=child
+            child.setOnDismissListener{stopListening();previewDialog=null}
+            child.show()
+            child.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener{stopListening();caption.text="Écoute arrêtée."}
+        }
         var code=sanitize(initial)
         val d=a.resources.displayMetrics.density
         val body=LinearLayout(a).apply{orientation=LinearLayout.VERTICAL;setPadding((20*d).toInt(),(8*d).toInt(),(20*d).toInt(),(12*d).toInt())}
@@ -62,13 +103,20 @@ object MilieuSettings {
         val n=count(personal)
         val labels=listOf("Fibres · pas & forêt","Animal · oiseaux & cigales","Eau · pluie & rivière","Feu · craquements","Mes cueillettes · $n grains")
         labels.forEachIndexed{i,title->
-            body.addView(CheckBox(a).apply{
+            val row=LinearLayout(a).apply{orientation=LinearLayout.HORIZONTAL;gravity=Gravity.CENTER_VERTICAL}
+            row.addView(CheckBox(a).apply{
                 text=title;isChecked=(code and (1 shl i))!=0
                 isEnabled=i!=4||n>0
                 setOnCheckedChangeListener{_,checked->
                     code=if(checked)code or (1 shl i) else code and (1 shl i).inv();change(code)
                 }
-            })
+            },LinearLayout.LayoutParams(0,-2,1f))
+            row.addView(Button(a).apply{
+                text="▶";contentDescription="Préécouter $title";isAllCaps=false
+                minimumWidth=0;minWidth=0;isEnabled=families[i].orEmpty().isNotEmpty()
+                setOnClickListener{openGrains(i,title)}
+            },LinearLayout.LayoutParams((48*d).toInt(),-2))
+            body.addView(row)
         }
         fun slider(title:String,bit:Int){
             val label=TextView(a).apply{textSize=16f}
@@ -83,14 +131,16 @@ object MilieuSettings {
             })
         }
         slider("Présence",5);slider("Vitalité",12);slider("Résonance",19)
-        text("De petites réponses suivent ton jeu, jamais de boucle. Écoute avec la démo ou ton piano.")
+        text("▶ Préécoute les grains, puis joue pour entendre leurs réponses au piano.")
         val dialog=AlertDialog.Builder(a).setTitle("Milieu vivant •°").setView(ScrollView(a).apply{addView(body)})
             .setPositiveButton("Terminé",null).setNeutralButton("Silence"){_,_->change(code and 31.inv())}.create()
         if(capture!=null)body.addView(Button(a).apply{text="Cueillir · 5 secondes";isAllCaps=false;setOnClickListener{dialog.dismiss();capture.invoke()}})
         if(n>0&&clear!=null)body.addView(Button(a).apply{text="Effacer ma cueillette";isAllCaps=false;setOnClickListener{
             AlertDialog.Builder(a).setMessage("Effacer les grains personnels de la palette ? Les prises Studio enregistrées les conservent.").setNegativeButton("Annuler",null).setPositiveButton("Effacer"){_,_->dialog.dismiss();clear.invoke()}.show()
         }})
+        dialog.setOnDismissListener{previewDialog?.dismiss();stopListening()}
         dialog.show()
+        return dialog
     }
 
     /** The raw recording stays in RAM; return only distinct 260–360 ms grains. */

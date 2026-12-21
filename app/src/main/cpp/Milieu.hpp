@@ -20,6 +20,12 @@ class Milieu {
   float z1=0,z2=0,a1=0,a2=0,ring=0,fade=1;
  };
  std::array<Voice,4> voices{};
+ // Independent one-shot preview, never fed to the generative voice pool.
+ // Two slots allow a short crossfade when another grain is selected.
+ struct Audition {const Clip* clip=nullptr;float pos=0,fade=1;bool stopping=false;};
+ std::array<Audition,2> auditions{};
+ unsigned auditionIndex=0;
+
  unsigned sr=48000,mask=0,lastNote=60,velocity=64;
  float presence=0,vitality=0,resonance=0,level=0,activity=0,duck=1,glide=0,decay=0;
  uint32_t code=0,rng=0x5b215e7bu;
@@ -82,8 +88,30 @@ public:
   if(!mask||!presence){playing=false;next=0;}
   for(auto& v:voices)if(v.clip&&!(mask&(1u<<v.clip->category)))v.fade=0.999f;
  }
- void clear(){voices.fill({});rng=0x5b215e7bu;frame=last=next=count=0;playing=false;activity=0;duck=1;level=0;}
- void panic(){playing=false;next=0;for(auto& v:voices)if(v.clip)v.fade=.995f;}
+ bool audition(unsigned category,unsigned ordinal){
+  if(category>4)return false;
+  const auto& bank=category==4?personal:factory;if(!bank)return false;
+  const Clip* clip=nullptr;for(const auto& c:*bank)if(c.category==category){if(!ordinal--){clip=&c;break;}}
+  if(!clip)return false;
+  stopAudition();auditionIndex=1-auditionIndex;auditions[auditionIndex]={clip,0,1,false};return true;
+ }
+ void stopAudition(){for(auto& a:auditions)a.stopping=true;}
+ // Dry, centred, original pitch. Preview has its own gain and envelope;
+ // presence, resonator, ambient scheduler and studio export are unaffected.
+ float auditionSample(){
+  float out=0;
+  for(auto& a:auditions)if(a.clip){
+   const auto& d=a.clip->pcm;const unsigned p=unsigned(a.pos);
+   if(p+1>=d.size()||a.fade<=0){a={};continue;}
+   const float t=a.pos-p;
+   const float env=std::min({1.f,a.pos/96.f,(d.size()-1-a.pos)/128.f});
+   out+=(d[p]+t*(float(d[p+1])-d[p]))/32768.f*env*a.fade*.72f;
+   a.pos+=16000.f/sr;if(a.stopping)a.fade=std::max(0.f,a.fade-1.f/(sr*.006f));
+  }
+  return std::clamp(out,-.72f,.72f);
+ }
+ void clear(){auditions.fill({});auditionIndex=0;voices.fill({});rng=0x5b215e7bu;frame=last=next=count=0;playing=false;activity=0;duck=1;level=0;}
+ void panic(){stopAudition();playing=false;next=0;for(auto& v:voices)if(v.clip)v.fade=.995f;}
  void note(int note,int vel){
   if(!mask||!presence)return;
   lastNote=note;velocity=vel;last=frame;activity=std::min(1.f,activity+.30f);duck=.20f;

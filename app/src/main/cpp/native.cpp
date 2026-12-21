@@ -18,7 +18,7 @@ class Engine : public oboe::AudioStreamCallback {
 public:
  organique::PianoCore piano;
  organique::DemoPlayer demo;
- std::atomic<int> demoRequest{0};
+ std::atomic<int> demoRequest{0},grainRequest{0};
  std::atomic<uint32_t> sound{organique::defaultSound};
  std::atomic<uint32_t> ambience{0},milieu{0};
  std::atomic<int> tuningHz{432};
@@ -46,7 +46,7 @@ public:
  void stop(){
   accepting=false;
   if(stream){stream->requestStop();stream->close();stream.reset();}
-  std::lock_guard<std::mutex> guard(producer);head=0;tail=0;panicRequested=false;demoRequest=0;demoActive=false;demo.stop(piano);piano.reset();active=0;
+  std::lock_guard<std::mutex> guard(producer);head=0;tail=0;panicRequested=false;demoRequest=0;grainRequest=0;demoActive=false;demo.stop(piano);piano.reset();active=0;
  }
  bool start(int deviceId){
   stop();if(!piano.ready()||!piano.mechanicsReady())return false;failed=false;queueLost=0;voicesLost=0;lastDelayUs=0;maxDelayUs=0;
@@ -85,7 +85,11 @@ public:
    piano.event(e.status,e.a,e.b);
    if((e.status&0xf0)==0x90&&e.b>0){int dt=int(std::max<int64_t>(0,now-e.at));lastDelayUs=dt;maxDelayUs=std::max(maxDelayUs.load(),dt);}
   }
-  tail.store(t,std::memory_order_release);demo.render(piano,static_cast<float*>(data),frames);demoActive=demo.active();active=piano.active();voicesLost=int(piano.lost());return oboe::DataCallbackResult::Continue;
+  tail.store(t,std::memory_order_release);
+  const int audition=grainRequest.exchange(0);
+  if(audition>0){const unsigned packed=unsigned(audition-1);piano.auditionGrain(packed>>8,packed&255u);}
+  else if(audition<0)piano.stopGrainAudition();
+  demo.render(piano,static_cast<float*>(data),frames);demoActive=demo.active();active=piano.active();voicesLost=int(piano.lost());return oboe::DataCallbackResult::Continue;
  }
  void onErrorAfterClose(oboe::AudioStream*,oboe::Result) override{accepting=false;failed=true;demoActive=false;}
  // Only queried on UI thread, not in callback. Raise buffer on actual underruns.
@@ -108,6 +112,11 @@ extern "C" JNIEXPORT void JNICALL Java_fr_pianorizon_organique_Native_setSound(J
 extern "C" JNIEXPORT void JNICALL Java_fr_pianorizon_organique_Native_setTone(JNIEnv*,jobject,jint code){engine.tone.store(uint32_t(code));}
 extern "C" JNIEXPORT void JNICALL Java_fr_pianorizon_organique_Native_setAmbience(JNIEnv*,jobject,jint code){engine.ambience.store(uint32_t(code));}
 extern "C" JNIEXPORT void JNICALL Java_fr_pianorizon_organique_Native_setMilieu(JNIEnv*,jobject,jint code){engine.milieu.store(uint32_t(code));}
+extern "C" JNIEXPORT jboolean JNICALL Java_fr_pianorizon_organique_Native_auditionGrain(JNIEnv*,jobject,jint category,jint index){
+ if(category<0||category>4||index<0||index>=64||!engine.accepting||engine.failed)return false;
+ engine.grainRequest.store(1+(category<<8)+index);return true;
+}
+extern "C" JNIEXPORT void JNICALL Java_fr_pianorizon_organique_Native_stopGrainAudition(JNIEnv*,jobject){engine.grainRequest.store(-1);}
 // UI calls only with the output stream stopped. No concurrent bank mutation.
 extern "C" JNIEXPORT jboolean JNICALL Java_fr_pianorizon_organique_Native_loadPersonal(JNIEnv* env,jobject,jbyteArray data){
  if(engine.stream||!data)return false;
