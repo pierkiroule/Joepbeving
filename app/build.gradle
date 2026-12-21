@@ -1,0 +1,28 @@
+plugins { id 'com.android.application'; id 'org.jetbrains.kotlin.android' }
+android {
+ namespace 'fr.pianorizon.organique'
+ compileSdk 35
+ ndkVersion '27.0.12077973'
+ defaultConfig {
+  applicationId 'fr.pianorizon.organique'
+  minSdk 29
+  targetSdk 35
+  versionCode Integer.parseInt(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+  versionName '0.1.'+(System.getenv('GITHUB_RUN_NUMBER') ?: '1')
+  ndk { abiFilters 'arm64-v8a', 'armeabi-v7a', 'x86_64' }
+  externalNativeBuild { cmake { cppFlags '-std=c++17 -O3' } }
+ }
+ buildFeatures { prefab true }
+ externalNativeBuild { cmake { path file('src/main/cpp/CMakeLists.txt'); version '3.22.1' } }
+ compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+ kotlinOptions { jvmTarget='17' }
+ def key = System.getenv('SIGNING_STORE')
+ def pass = System.getenv('SIGNING_PASSWORD')
+ if(key && pass) {
+  def ks=file(System.getenv('RUNNER_TEMP')+'/organique.jks')
+  ks.bytes=key.decodeBase64()
+  signingConfigs.debug { storeFile ks; storeType 'PKCS12'; storePassword pass; keyAlias 'pianorizon'; keyPassword pass }
+ }
+ buildTypes { debug { debuggable false } }
+}
+dependencies { implementation 'com.google.oboe:oboe:1.9.3' }

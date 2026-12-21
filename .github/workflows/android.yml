@@ -1,0 +1,48 @@
+name: Android natif
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+      - name: Prepare CC0 piano bank
+        run: |
+          command -v 7z >/dev/null && command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y p7zip-full ffmpeg)
+          python3 scripts/bank.py
+      - name: Verify native DSP
+        run: |
+          g++ -std=c++17 -O2 tests/core_test.cpp -o /tmp/core-test
+          /tmp/core-test app/src/main/assets/piano.bin
+      - name: Compile Android APK
+        run: gradle :app:assembleDebug --no-daemon
+        env:
+          SIGNING_STORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          SIGNING_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+      - name: Prepare release
+        run: |
+          cp app/build/outputs/apk/debug/app-debug.apk O-Piano-sensible.apk
+          sha256sum O-Piano-sensible.apk > SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: O-Piano-sensible-APK
+          path: |
+            O-Piano-sensible.apk
+            SHA256SUMS
+      - name: Publish test APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag="test-${GITHUB_RUN_NUMBER}"
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "O•° · Prototype Android ${GITHUB_RUN_NUMBER}" --notes "Prototype de validation MIDI/USB audio/latence. Android 10+. Banque de piano droit CC0. Signature de test : une réinstallation peut être nécessaire au prochain APK." O-Piano-sensible.apk SHA256SUMS

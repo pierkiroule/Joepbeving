@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.22.1)
+project(organique LANGUAGES CXX)
+find_package(oboe REQUIRED CONFIG)
+add_library(organique SHARED native.cpp)
+target_compile_features(organique PRIVATE cxx_std_17)
+target_link_libraries(organique PRIVATE oboe::oboe android log)
