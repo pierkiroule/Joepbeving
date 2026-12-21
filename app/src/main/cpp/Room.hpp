@@ -67,7 +67,17 @@ public:
   fadeGain=1;fading=false;
   retune();
  }
- void setDepth(float s){stage=std::clamp(s,0.f,1.f);retune();}
+ // The depth is smoothed by a one-pole outside, so it arrives here changing by
+ // a ten-thousandth per sample. Retuning on every call meant nine transcendental
+ // functions per sample -- eight std::pow and two exp -- for a value that settles
+ // in a thousand samples and then never moves. Retuning on a real change instead
+ // removes them without touching the sound: the coefficients still follow the
+ // same path, they are just recomputed at the points where it matters.
+ void setDepth(float s){
+  const float c=std::clamp(s,0.f,1.f);
+  if(sr&&std::abs(c-stage)<.0015f)return;
+  stage=c;retune();
+ }
  void clear(){
   for(auto& n:line){std::fill(n.mem.begin(),n.mem.end(),Stereo{});n.damp={};}
   fadeGain=1;fading=false;
@@ -83,6 +93,7 @@ public:
  }
  Stereo process(Stereo in){
   if(!sr)return {};
+
   if(fading){fadeGain*=std::exp(-1.f/(sr*.010f));if(fadeGain<1e-4f){clear();return {};}}
   float dl[L],dr[L];
   for(int i=0;i<L;i++){

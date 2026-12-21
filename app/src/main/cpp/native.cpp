@@ -31,6 +31,7 @@ public:
  std::mutex producer; // producer threads only. The audio callback never locks.
  std::array<Event,1024> events{};
  int xrunsLast=-1;
+ int64_t lastAdaptUs=0;int64_t stableUs=6000000;
  bool load(AAssetManager* mgr){
   if(piano.ready()&&piano.mechanicsReady()&&piano.milieuCount())return true;if(!mgr)return false;
   auto read=[&](const char* name,size_t max,auto loader){
@@ -64,7 +65,7 @@ public:
   if(!stream||stream->getChannelCount()!=2||stream->getFormat()!=oboe::AudioFormat::Float){stop();return false;}
   piano.setRate(stream->getSampleRate());piano.setSound(sound.load());piano.setTuning(tuningHz.load());piano.setTone(tone.load());piano.setAmbience(ambience.load());piano.setMilieu(milieu.load());demo.setRate(stream->getSampleRate());
   int burst=stream->getFramesPerBurst();if(burst>0)stream->setBufferSizeInFrames(burst*2);
-  xrunsLast=-1;accepting=true;
+  xrunsLast=-1;lastAdaptUs=nowUs();stableUs=6000000;accepting=true;
   if(stream->requestStart()!=oboe::Result::OK){stop();return false;}return true;
  }
  void push(int s,int a,int b){
@@ -91,13 +92,32 @@ public:
   else if(audition<0)piano.stopGrainAudition();
   demo.render(piano,static_cast<float*>(data),frames);demoActive=demo.active();active=piano.active();voicesLost=int(piano.lost());return oboe::DataCallbackResult::Continue;
  }
+ // Two bursts is safe on every device; one burst is the least the stream will
+ // give us and about four milliseconds less between the key and the sound. So
+ // we start safe and try to earn the tighter buffer: only after a stretch with
+ // no underrun, and every failed attempt doubles the wait before the next try.
+ // A device that cannot hold it settles at two bursts instead of oscillating.
+ void adapt(int xruns,int buffer,int burst){
+  if(burst<=0)return;
+  const int64_t now=nowUs();
+  if(xrunsLast>=0&&xruns>xrunsLast){
+   if(buffer<6*burst)stream->setBufferSizeInFrames(buffer+burst);
+   stableUs=std::min<int64_t>(stableUs*2,16000000);
+   lastAdaptUs=now;xrunsLast=xruns;return;
+  }
+  xrunsLast=xruns;
+  if(lastAdaptUs&&now-lastAdaptUs>stableUs&&buffer>burst){
+   stream->setBufferSizeInFrames(buffer-burst);lastAdaptUs=now;
+  }
+ }
  void onErrorAfterClose(oboe::AudioStream*,oboe::Result) override{accepting=false;failed=true;demoActive=false;}
  // Only queried on UI thread, not in callback. Raise buffer on actual underruns.
  std::array<int,13> stats(){
   std::array<int,13> result{};result[0]=stream&&!failed&&accepting?1:0;result[1]=-1;result[5]=-1;
   if(result[0]){
    result[1]=stream->getDeviceId();result[2]=stream->getSampleRate();result[3]=stream->getBufferSizeInFrames();result[4]=stream->getFramesPerBurst();
-   auto n=stream->getXRunCount();if(n.error()==oboe::Result::OK){result[5]=n.value();if(xrunsLast>=0&&n.value()>xrunsLast&&result[4]>0&&result[3]<6*result[4])stream->setBufferSizeInFrames(result[3]+result[4]);xrunsLast=n.value();}
+   auto n=stream->getXRunCount();
+   if(n.error()==oboe::Result::OK){result[5]=n.value();adapt(n.value(),result[3],result[4]);}
    result[11]=stream->getPerformanceMode()==oboe::PerformanceMode::LowLatency?1:0;
   }
   result[12]=(demoActive||demoRequest.load()>0)?1:0;result[6]=lastDelayUs;result[7]=maxDelayUs;result[8]=active;result[9]=queueLost;result[10]=voicesLost;return result;

@@ -12,6 +12,9 @@ constexpr float pi=3.14159265358979323846f;
 struct Stereo {float l=0,r=0;};
 }
 #include "Voicing.hpp"
+#if defined(__SSE__)
+#include <xmmintrin.h>
+#endif
 #include "Mechanics.hpp"
 #include "SoundDesign.hpp"
 #include "Resonance.hpp"
@@ -208,7 +211,17 @@ class PianoCore {
  static constexpr unsigned preSize=8192,preMask=preSize-1;
  std::array<Stereo,preSize> pre{};unsigned preCursor=0,preTap=0;std::array<unsigned,4> earlyTap{};
  static constexpr unsigned look=64;
+ public:
+ // The dry signal is delayed by exactly the limiter's look-ahead and by nothing
+ // else: the room, the early reflections and the grains all sit on the wet side.
+ // Studio bypasses the limiter, so an export carries no such delay.
+ static constexpr unsigned latencySamples(){return look;}
+ private:
  std::array<Stereo,look> delay{};unsigned cursor=0;
+ // Max tree over the look-ahead line. The limiter needs the loudest sample in
+ // the window every sample; scanning sixty-four of them cost more than the
+ // whole voice loop at low polyphony. Six comparisons on write, one read.
+ std::array<float,look*2> peakTree{};bool fpReady=false;
  float limiter=1,releaseCoef=.999f;uint64_t dropped=0;
  static uint32_t u32(const uint8_t* p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
  static float smooth(float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);}
@@ -371,7 +384,7 @@ public:
   p->voiceLimit=128;p->studio=true;p->mechanics.shareFrom(mechanics);p->milieu.shareFactory(milieu);p->setRate(48000);return p;
  }
  void setRate(unsigned rate){sampleRate=std::clamp(rate,8000u,192000u);setup();reset();mechanics.setRate(sampleRate,studio);}
- void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;hall.clear();hall.setDepth(sound.depth/100.f);pre.fill({});preCursor=0;stage=sound.depth/100.f;roomMuted=false;ambience.clear();ambience.mute(false);milieu.clear();sympathetic.clear();resActive=false;for(auto& f:eq)f.clear();}
+ void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});peakTree.fill(0);fpReady=false;cursor=0;limiter=1;dropped=0;hall.clear();hall.setDepth(sound.depth/100.f);pre.fill({});preCursor=0;stage=sound.depth/100.f;roomMuted=false;ambience.clear();ambience.mute(false);milieu.clear();sympathetic.clear();resActive=false;for(auto& f:eq)f.clear();}
  unsigned active()const{unsigned n=0;for(auto& v:voices)if(v.alive)n++;return n;}
  uint64_t lost()const{return dropped;}
  void event(int status,int a,int b){
@@ -451,7 +464,24 @@ public:
   updateResonance();
  }
  void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;roomMuted=true;hall.panic();ambience.mute(true);milieu.panic();sympathetic.panic();pre.fill({});resActive=false;}
+ // Denormals cost hundreds of cycles each on x86 and on the slower ARM cores,
+ // and every decaying filter in here walks straight into them: a room tail that
+ // has fallen to 1e-39 is still multiplying. Flushing them to zero changes
+ // nothing anyone can hear and removes the cliff.
+ static void flushDenormals(){
+#if defined(__SSE__)
+  _mm_setcsr(_mm_getcsr()|0x8040);   // flush-to-zero and denormals-are-zero
+#elif defined(__aarch64__)
+  uint64_t fpcr;
+  __asm__ __volatile__("mrs %0, fpcr":"=r"(fpcr));
+  __asm__ __volatile__("msr fpcr, %0"::"r"(fpcr|(1ull<<24)));
+#endif
+ }
  void render(float* out,int frames){
+  // Once per stream, not per callback: writing the FP control register costs
+  // more than the two instructions it looks like, and the flag only has to
+  // follow the thread the callback lives on.
+  if(!fpReady){flushDenormals();fpReady=true;}
   for(int i=0;i<frames;i++){
    ++playedFrames;Stereo x{},send{};
    if(!(playedFrames&31u))updateDrift();
@@ -540,8 +570,11 @@ public:
    // loud chord is compressed smoothly instead of being clamped, and the
    // ceiling is still never crossed. The curve and its slope are continuous at
    // the knee, so there is no corner to hear either.
-   const Stereo old=delay[cursor];float peak=std::max(std::abs(x.l),std::abs(x.r));
-   for(const auto& z:delay)peak=std::max(peak,std::max(std::abs(z.l),std::abs(z.r)));
+   const Stereo old=delay[cursor];
+   unsigned node=look+cursor;
+   peakTree[node]=std::max(std::abs(x.l),std::abs(x.r));
+   while(node>1){node>>=1;const float a=peakTree[node<<1],b=peakTree[(node<<1)|1];peakTree[node]=a>b?a:b;}
+   const float peak=peakTree[1];
    const float knee=.52f,range=.255f;   // asymptote 0.775: the ramp lag adds
                                         // a hair, and the ceiling must hold
    float target=1.f;
