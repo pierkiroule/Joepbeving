@@ -15,8 +15,8 @@ namespace organique {
 //
 // Lines are only assigned to notes that are *not* currently struck: a played
 // note already rings through its own recording, so doubling it here would
-// comb-filter the attack. Cost is bounded by eight lines, and the bank costs
-// nothing while no damper is up.
+// comb-filter the attack. Cost is bounded by eight lines and the bank stays
+// silent while no note sounds.
 class Sympathetic {
  public:
   static constexpr unsigned maxLines=8,maxDelay=4096;
@@ -77,16 +77,13 @@ class Sympathetic {
   void setVoicing(float felt){dampScale=1.f-.55f*std::clamp(felt,0.f,1.f);}
   unsigned active()const{unsigned n=0;for(const auto& s:line)if(s.note>=0)n++;return n;}
   float level()const{return mix;}
+  // Choke the bank without a click: buffers are emptied and the level returns
+  // to zero, so nothing can ring into the next take.
   void clear(){
    for(unsigned i=0;i<maxLines;i++)reset(i);
    mix=mixTarget=0;
   }
-  // Choke the bank without a click: buffers are emptied and the level returns
-  // to zero, so nothing can ring into the next take.
-  void panic(){
-   for(unsigned i=0;i<maxLines;i++)reset(i);
-   mix=mixTarget=0;
-  }
+  void panic(){clear();}
   // Undamped notes to model, lowest first, and how open the dampers are.
   // A line keeps its buffer while its note is still wanted, so holding a
   // chord never retunes or re-plucks the bank.
