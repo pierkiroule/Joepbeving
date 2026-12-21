@@ -54,6 +54,7 @@ class MainActivity : Activity() {
     private var capturing=false
     @Volatile private var captureSerial=0
     private var captureDialog:AlertDialog?=null
+    private var milieuDialog:AlertDialog?=null
     private var tuningHz=432
     private var takeTuningHz=432
     private var sound=SoundSettings.DEFAULT
@@ -136,6 +137,7 @@ class MainActivity : Activity() {
         if (loaded && usbMidi() != null && device == null) connectMidi()
     }
     override fun onStop() {
+        milieuDialog?.dismiss();milieuDialog=null
         captureCancelled=true;captureSerial++;capturing=false;captureDialog?.dismiss();captureDialog=null
         finishRecording(false);started = false; cancelPreview(); ui.removeCallbacks(refresh)
         audio.unregisterAudioDeviceCallback(audioCallback); midi?.unregisterDeviceCallback(midiCallback)
@@ -184,9 +186,16 @@ class MainActivity : Activity() {
     }
     private fun openMilieu(){
         if(!loaded||busy||capturing||recorder.isRunning())return
-        MilieuSettings.open(this,milieu,personal,{value->
+        milieuDialog=MilieuSettings.open(this,milieu,personal,{value->
             milieu=value;MilieuSettings.save(this,value);Native.setMilieu(value);updateButtons()
-        },{requestCapture()},{replacePersonal(ByteArray(0));openMilieu()})
+        },{requestCapture()},{replacePersonal(ByteArray(0));openMilieu()},
+            audition={family,index->
+                if(!started||busy||capturing)false
+                else {
+                    if(previewPlaying){cancelPreview();status.text=idleStatus();updateButtons()}
+                    (Native.stats()[0]==1||startOutput())&&Native.auditionGrain(family,index)
+                }
+            },stopAudition={Native.stopGrainAudition()})
     }
     private fun requestCapture(){
         if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)beginCapture()

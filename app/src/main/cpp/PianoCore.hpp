@@ -316,6 +316,8 @@ public:
  bool loadMilieu(const uint8_t* p,size_t n){return milieu.loadFactory(p,n);}
  bool loadPersonal(const uint8_t* p,size_t n){return milieu.loadPersonal(p,n);}
  void setMilieu(uint32_t code){milieu.set(code);}
+ bool auditionGrain(unsigned family,unsigned ordinal){return !studio&&milieu.audition(family,ordinal);}
+ void stopGrainAudition(){milieu.stopAudition();}
  unsigned milieuGrains()const{return milieu.generated();}
  unsigned milieuCount()const{return milieu.factoryCount();}
  void setAmbience(uint32_t code){ambienceCode=code;ambience.set(code);}
@@ -484,6 +486,9 @@ public:
    // the limiter for eleven decibels on every chord. Trimming the output is what
    // buys the headroom back; the device volume is the right place to be loud.
    x.l*=.45f;x.r*=.45f;
+   // Auditions are temporary dry monitor signals, not part of a Studio take.
+   // Use the same physical output stream and final safety limiter as piano.
+   const float audition=milieu.auditionSample();x.l+=audition;x.r+=audition;
    // Soft knee, not a wall. A brickwall limiter riding five decibels on every
    // fortissimo chord squashes exactly the attack that makes a piano a piano --
    // that is the saturation that was audible. Here the output curve leaves the

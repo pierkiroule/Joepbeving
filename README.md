@@ -77,3 +77,10 @@ pour reproduire la matière en Studio, même après remplacement/effacement de
 la cueillette dans la palette. Le projet JSON contient donc ces courts sons
 personnels lorsqu'ils sont utilisés. La palette du Studio permet de modifier
 leur dosage, et les anciens projets restent compatibles (milieu inactif).
+
+**Préécoute des matières** : le bouton ▶ dans chaque famille ouvre les grains
+numérotés et leurs durées, avec écoute unitaire ou successive. Les grains sont
+joués à leur hauteur d'origine, hors du moteur génératif et sans réverbération ;
+même une matière non cochée peut être écoutée. En live, la préécoute emprunte
+la sortie native du piano et ne modifie pas les réglages ni les prises MIDI.
+Dans Studio, elle utilise les grains sauvegardés dans la prise.

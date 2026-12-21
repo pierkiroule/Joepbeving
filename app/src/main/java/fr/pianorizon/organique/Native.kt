@@ -12,6 +12,8 @@ object Native {
     external fun setTone(code: Int)
     external fun setAmbience(code: Int)
     external fun setMilieu(code: Int)
+    external fun auditionGrain(category: Int, index: Int): Boolean
+    external fun stopGrainAudition()
     external fun loadPersonal(data: ByteArray): Boolean
     external fun event(status: Int, a: Int, b: Int)
     external fun panic()

@@ -44,6 +44,7 @@ class StudioActivity:Activity() {
     private var seek:SeekBar?=null
     private var global:CheckBox?=null
     private var player:MediaPlayer?=null
+    private var milieuDialog:AlertDialog?=null
     private var readyPlayer=false
     private var rendering=false
     private var position=0L
@@ -79,7 +80,7 @@ class StudioActivity:Activity() {
     }
     override fun onSaveInstanceState(out:Bundle){super.onSaveInstanceState(out);out.putString("take",take?.id);out.putString("pendingExport",pendingExport?.absolutePath)}
     override fun onStart(){super.onStart();ui.removeCallbacks(tick);ui.post(tick)}
-    override fun onStop(){super.onStop();ui.removeCallbacks(tick);saveTitle();stopPlayer()}
+    override fun onStop(){milieuDialog?.dismiss();milieuDialog=null;super.onStop();ui.removeCallbacks(tick);saveTitle();stopPlayer()}
     override fun onDestroy(){ui.removeCallbacksAndMessages(null);stopPlayer();super.onDestroy()}
     @Suppress("DEPRECATION")
     override fun onBackPressed(){if(rendering){Toast.makeText(this,"Production en cours. Patiente un instant.",Toast.LENGTH_SHORT).show();return};if(take!=null)showList() else super.onBackPressed()}
@@ -141,12 +142,12 @@ class StudioActivity:Activity() {
             }
         },8)
         add(button("Milieu vivant •°"){
-            if(!rendering)MilieuSettings.open(this,t.milieu,t.personal,{code->
+            if(!rendering)milieuDialog=MilieuSettings.open(this,t.milieu,t.personal,{code->
                 if(t.milieu!=code){t.milieu=code;t.revision++
                     runCatching{TakeStore.save(this,t)}.onFailure{Toast.makeText(this,"Sauvegarde impossible.",Toast.LENGTH_SHORT).show()}
                     updateProject()
                 }
-            })
+            },beforeAudition={stopPlayer()})
         },8)
         tuningButton=button("Diapason · La ${t.tuningHz} Hz"){
             if(!rendering)TuningSettings.open(this,t.tuningHz){hz->
