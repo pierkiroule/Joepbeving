@@ -273,21 +273,51 @@ int main(int argc,char** argv){
  {
   auto field=[&](int depth){
    p.setSound((organique::defaultSound&~(127u<<25))|(unsigned(depth)<<25));
-   p.reset();p.event(0xb0,64,127);p.event(0x90,48,85);p.event(0x90,55,80);p.event(0x90,64,78);
-   auto c=record(p,[&](int i){if(i==30){p.event(0x80,48,64);p.event(0x80,55,64);p.event(0x80,64,64);}},120);
+   p.reset();p.event(0x90,48,85);p.event(0x90,55,80);p.event(0x90,64,78);
+   auto c=record(p,[&](int i){if(i==30){p.event(0x80,48,64);p.event(0x80,55,64);p.event(0x80,64,64);}},400);
    const auto b=bands(c.audio);
-   // Energy once the keys are up: the room, not the strings.
-   const std::vector<float> tail(c.audio.begin()+long(c.audio.size()*3/5),c.audio.end());
+   // Well after the keys are up and the dampers have landed: whatever is left
+   // is the room and nothing else.
+   const std::vector<float> tail(c.audio.begin()+long(c.audio.size()*4/5),c.audio.end());
    return std::array<double,5>{b.side/b.total,b.mid/b.total,energy(tail),double(c.peak),b.total};
   };
   const auto near=field(1),far=field(100);
   assert(far[0]>near[0]);
   assert(far[1]>.25);            // still mono-compatible
-  assert(far[2]>near[2]*2);      // the room outlasts the strings
+  assert(far[2]>near[2]*10);     // the room outlasts the strings
   assert(far[3]<.79);            // never past the ceiling
   p.setSound(organique::defaultSound);
   std::cout<<"Depth: side share "<<near[0]<<" -> "<<far[0]<<", room tail "
            <<10*std::log10(far[2]/near[2])<<" dB louder, peak "<<far[3]<<"\n";
+ }
+
+ // ---- 6b. The tail -------------------------------------------------------
+ {
+  // What is left 1.2 s after the keys are up can only be the room. A delay line
+  // with no feedback left silence there; a room leaves a decay, and the depth
+  // control has to move it.
+  auto drop=[&](int depth){
+   p.setSound((organique::defaultSound&~(127u<<25))|(unsigned(depth)<<25));
+   p.reset();p.event(0x90,60,100);
+   record(p,[](int){},20);
+   p.event(0x80,60,64);
+   const auto early=record(p,[](int){},60).audio;
+   record(p,[](int){},150);
+   const auto late=record(p,[](int){},60).audio;
+   return 10*std::log10(energy(late)/std::max(1e-30,energy(early)));
+  };
+  const double small=drop(1),large=drop(100);
+  assert(large>-40);            // there is a tail at all
+  assert(large>small+12);       // and depth lengthens it
+  // A long loud passage at full depth must not build up in the loop.
+  p.setSound((organique::defaultSound&~(127u<<25))|(101u<<25));
+  p.reset();p.event(0xb0,64,127);
+  for(int n=36;n<84;n+=2)p.event(0x90,n,127);
+  auto c=record(p,[](int){},400);
+  assert(c.finite&&c.peak<.79);
+  p.setSound(organique::defaultSound);
+  std::cout<<"Tail: decay over 1.2 s "<<small<<" dB at depth 1, "<<large
+           <<" dB at depth 100; loud passage peak "<<c.peak<<"\n";
  }
 
  // ---- 7. Natural release ------------------------------------------------
