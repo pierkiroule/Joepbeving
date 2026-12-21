@@ -240,7 +240,7 @@ class PianoCore {
   preTap=std::clamp(unsigned(.011f*sampleRate),1u,preMask/2);
   const float early[4]={.004f,.007f,.012f,.019f};
   for(unsigned i=0;i<4;i++)earlyTap[i]=std::clamp(preTap+unsigned(early[i]*sampleRate),1u,preMask);
-  releaseCoef=std::exp(-1.f/(sampleRate*.075f));
+  releaseCoef=std::exp(-1.f/(sampleRate*.180f));
   sympathetic.setRate(sampleRate);
  }
 public:
@@ -456,12 +456,28 @@ public:
    const Stereo bed=ambience.next();x.l+=bed.l;x.r+=bed.r;
    // Keep float headroom for the separate offline mastering pass.
    if(studio){out[2*i]=x.l;out[2*i+1]=x.r;continue;}
-   // Recover modest monitoring level without changing the studio mix or ceiling.
-   x.l*=1.33f;x.r*=1.33f;
-   // Same verified stereo-linked 64-frame lookahead as the prototype.
+   // Monitoring trim. The voices sum hot: one fortissimo note already reaches
+   // 0.97 here, a four-note chord 2.34, so the previous +2.5 dB of makeup asked
+   // the limiter for eleven decibels on every chord. Trimming the output is what
+   // buys the headroom back; the device volume is the right place to be loud.
+   x.l*=.45f;x.r*=.45f;
+   // Soft knee, not a wall. A brickwall limiter riding five decibels on every
+   // fortissimo chord squashes exactly the attack that makes a piano a piano --
+   // that is the saturation that was audible. Here the output curve leaves the
+   // signal alone below 0.50 and approaches 0.78 asymptotically above it, so a
+   // loud chord is compressed smoothly instead of being clamped, and the
+   // ceiling is still never crossed. The curve and its slope are continuous at
+   // the knee, so there is no corner to hear either.
    const Stereo old=delay[cursor];float peak=std::max(std::abs(x.l),std::abs(x.r));
    for(const auto& z:delay)peak=std::max(peak,std::max(std::abs(z.l),std::abs(z.r)));
-   float target=std::min(1.f,.78f/std::max(1e-8f,peak));limiter=std::min(target,1-(1-limiter)*releaseCoef);
+   const float knee=.52f,range=.255f;   // asymptote 0.775: the ramp lag adds
+                                        // a hair, and the ceiling must hold
+   float target=1.f;
+   if(peak>knee)target=std::min(1.f,(knee+range*(1.f-std::exp(-(peak-knee)/range)))/peak);
+   // Linear travel, not proportional: a proportional step only ever approaches
+   // its target, so the peak would arrive before the gain did.
+   if(target<limiter){limiter-=2.f/float(look);if(limiter<target)limiter=target;}
+   else limiter=1-(1-limiter)*releaseCoef;
    delay[cursor]=x;cursor=(cursor+1)%look;out[2*i]=old.l*limiter;out[2*i+1]=old.r*limiter;
   }
  }
