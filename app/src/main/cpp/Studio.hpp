@@ -107,7 +107,7 @@ public:
  }
 };
 // Four-times bandlimited interpolation estimates inter-sample peaks.
-// Windowed-sinc measurement; leave 1.5 dB of headroom rather than pushing a limiter.
+// Windowed-sinc measurement; leave 3 dB of headroom for downstream playback.
 struct Peak4x {
  static constexpr int N=16;std::array<Stereo,N> hist{};unsigned pos=0;double peak=0;
  std::array<std::array<float,N>,3> taps{};
@@ -126,14 +126,14 @@ inline void u32out(std::ostream& f,uint32_t v){for(int i=0;i<4;i++)f.put(char(v>
 inline void wavHeader(std::ostream& f,uint32_t frames,int bits){
  uint32_t size=frames*2*(bits/8);f.write("RIFF",4);u32out(f,36+size);f.write("WAVEfmt ",8);u32out(f,16);u16out(f,1);u16out(f,2);u32out(f,studioRate);u32out(f,studioRate*2*(bits/8));u16out(f,2*(bits/8));u16out(f,bits);f.write("data",4);u32out(f,size);
 }
-inline StudioResult produce(const PianoCore& source,const std::vector<StudioEvent>& events,int64_t duration,const std::vector<StudioTag>& tags,const std::string& base,uint32_t sound=defaultSound){
+inline StudioResult produce(const PianoCore& source,const std::vector<StudioEvent>& events,int64_t duration,const std::vector<StudioTag>& tags,const std::string& base,uint32_t sound=defaultSound,int tuningHz=440){
  StudioResult result;
  if(events.empty()||events.size()>150000||duration<100000||duration>900000000||tags.size()>128||!source.ready())return result;
  bool hasNote=false;int64_t last=-1;
  for(const auto& e:events){if(e.us<last||e.us<0||e.us>duration||e.status<0x80||e.status>0xbf||e.a<0||e.a>127||e.b<0||e.b>127)return result;last=e.us;if((e.status&0xf0)==0x90&&e.b>0&&e.a>=21&&e.a<=108)hasNote=true;}
  if(!hasNote)return result;
  for(const auto& t:tags)if(t.us< -1||t.us>duration||t.code<0||t.code>9)return result;
- auto p=source.studioCopy();if(!p)return result;p->setSound(sound);p->reset();
+ auto p=source.studioCopy();if(!p)return result;p->setSound(sound);p->setTuning(tuningHz);p->reset();
  const int64_t end=(duration*studioRate)/1000000,frames=end+studioRate*4;
  std::ofstream raw(base+".f32",std::ios::binary|std::ios::trunc);if(!raw)return result;
  StudioMix mix;Loudness meter;Peak4x peak;
@@ -154,7 +154,8 @@ inline StudioResult produce(const PianoCore& source,const std::vector<StudioEven
  }
  raw.close();for(int i=0;i<16;i++)peak.add({});const double lufs=meter.value(),pk=dbLevel(peak.peak);
  if(lufs < -70||peak.peak<1e-8)return result;
- const double gain=std::clamp(std::min(-16.-lufs,-1.5-pk),-40.,12.);
+ // Peak-priority mastering: never trade peak safety for reaching a LUFS target.
+ const double gain=std::min({-16.-lufs,-3.-pk,12.});
  const float scale=dbGain(float(gain));
  std::ifstream input(base+".f32",std::ios::binary);
  std::ofstream master(base+".wav",std::ios::binary|std::ios::trunc),preview(base+"-preview.wav",std::ios::binary|std::ios::trunc),wave(base+".peaks",std::ios::binary|std::ios::trunc);
@@ -165,7 +166,7 @@ inline StudioResult produce(const PianoCore& source,const std::vector<StudioEven
  while(at<frames){
   const int n=int(std::min<int64_t>(512,frames-at));input.read(reinterpret_cast<char*>(b.data()),n*2*sizeof(float));if(!input)return result;
   for(int i=0;i<n;i++)for(int ch=0;ch<2;ch++){
-   float x=b[2*i+ch]*scale;envelope[std::min<int64_t>(bins-1,(at+i)*bins/frames)]=std::max(envelope[std::min<int64_t>(bins-1,(at+i)*bins/frames)],std::abs(x));
+   float x=b[2*i+ch]*scale;if(!std::isfinite(x)||std::abs(x)>.709f)return result;envelope[std::min<int64_t>(bins-1,(at+i)*bins/frames)]=std::max(envelope[std::min<int64_t>(bins-1,(at+i)*bins/frames)],std::abs(x));
    int32_t y=int32_t(std::clamp(std::lround(x*8388607.f+noise()-noise()),-8388608l,8388607l));
    for(int j=0;j<3;j++)master.put(char(uint32_t(y)>>(8*j)));
    int sample=int(std::clamp(std::lround(x*32767.f+noise()-noise()),-32768l,32767l));u16out(preview,uint16_t(sample));

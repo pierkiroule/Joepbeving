@@ -49,6 +49,8 @@ class StudioActivity:Activity() {
     private var position=0L
     private var seekDragging=false
     private var pendingExport:File?=null
+    private var exporting=false
+    private var tuningButton:Button?=null
     private fun dp(v:Int)=(v*resources.displayMetrics.density+.5f).toInt()
     private fun label(s:String,size:Float=15f,color:Int=ink)=TextView(this).apply{text=s;textSize=size;setTextColor(color);gravity=Gravity.CENTER;setPadding(dp(2),dp(3),dp(2),dp(3))}
     private fun button(s:String,primary:Boolean=false,onClick:()->Unit)=Button(this).apply{
@@ -69,10 +71,13 @@ class StudioActivity:Activity() {
     override fun onCreate(savedInstanceState:Bundle?){
         super.onCreate(savedInstanceState);window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);volumeControlStream=android.media.AudioManager.STREAM_MUSIC
         showList()
+        pendingExport=savedInstanceState?.getString("pendingExport")?.let{path->
+            runCatching{File(path).canonicalFile.takeIf{it.isFile&&it.path.startsWith(TakeStore.root(this).canonicalPath+File.separator)}}.getOrNull()
+        }
         val id=savedInstanceState?.getString("take")?:intent.getStringExtra("take")
         if(id!=null)TakeStore.load(this,id)?.let{open(it,autoRender=true)}
     }
-    override fun onSaveInstanceState(out:Bundle){super.onSaveInstanceState(out);out.putString("take",take?.id)}
+    override fun onSaveInstanceState(out:Bundle){super.onSaveInstanceState(out);out.putString("take",take?.id);out.putString("pendingExport",pendingExport?.absolutePath)}
     override fun onStart(){super.onStart();ui.removeCallbacks(tick);ui.post(tick)}
     override fun onStop(){super.onStop();ui.removeCallbacks(tick);saveTitle();stopPlayer()}
     override fun onDestroy(){ui.removeCallbacksAndMessages(null);stopPlayer();super.onDestroy()}
@@ -135,8 +140,17 @@ class StudioActivity:Activity() {
                 }){draft=it}
             }
         },8)
+        tuningButton=button("Diapason · La ${t.tuningHz} Hz"){
+            if(!rendering)TuningSettings.open(this,t.tuningHz){hz->
+                if(hz!=t.tuningHz){
+                    t.tuningHz=hz;t.revision++
+                    runCatching{TakeStore.save(this,t)}.onFailure{Toast.makeText(this,"Sauvegarde impossible.",Toast.LENGTH_SHORT).show()}
+                    updateProject()
+                }
+            }
+        };add(tuningButton!!,8)
         produceButton=button("Produire mon œuvre",true){produce()};add(produceButton!!,8)
-        exportButton=button("Exporter le master WAV 24 bits"){export(false)};add(exportButton!!,6)
+        exportButton=button("Exporter le master WAV"){chooseExport()};add(exportButton!!,6)
         backupButton=button("Sauvegarder le projet MIDI + tags"){export(true)};add(backupButton!!,8)
         updateProject();updateTags();updateTimeline()
         if(autoRender&&!TakeStore.hasMaster(this,t))produce()
@@ -153,7 +167,8 @@ class StudioActivity:Activity() {
         }
         play?.isEnabled=has&&!rendering;produceButton?.isEnabled=!rendering;titleField?.isEnabled=!rendering
         produceButton?.text=if(rendering)"Production en cours…" else if(has)"Reproduire mon œuvre" else "Produire mon œuvre"
-        exportButton?.isEnabled=fresh&&!rendering;backupButton?.isEnabled=!rendering
+        exportButton?.isEnabled=fresh&&!rendering&&!exporting;backupButton?.isEnabled=!rendering&&!exporting
+        tuningButton?.isEnabled=!rendering;tuningButton?.text="Diapason · La ${t.tuningHz} Hz"
         val peaks=if(has)runCatching{val bytes=TakeStore.peaks(this,t).readBytes();require(bytes.size==960);val b=ByteBuffer.wrap(bytes).order(ByteOrder.LITTLE_ENDIAN);FloatArray(240){b.float}}.getOrNull() else null
         waveform?.peaks=peaks?:FloatArray(240).also{a->for(i in t.events.indices step 4)if((t.events[i+1].toInt() and 240)==144&&t.events[i+3]>0){val bin=(t.events[i]*a.size/t.duration).toInt().coerceIn(0,a.lastIndex);a[bin]=maxOf(a[bin],t.events[i+3]/127f)}}
         waveform?.invalidate()
@@ -210,7 +225,7 @@ class StudioActivity:Activity() {
                 require(Native.load(ctx.assets)){"Banque de piano indisponible."}
                 val seconds=t.duration/1e6+4
                 require(d.usableSpace>(seconds*48000*18).toLong()+24_000_000){"Espace de stockage insuffisant."}
-                val metrics=Native.produce(t.events,t.duration,tags,t.sound,base)?:error("Le calcul du master a échoué.")
+                val metrics=Native.produce(t.events,t.duration,tags,t.sound,t.tuningHz,base)?:error("Le calcul du master a échoué.")
                 for(suffix in listOf(".wav","-preview.wav",".peaks")){
                     val from=File(base+suffix);require(from.isFile&&from.length()>0)
                     Files.move(from.toPath(),File(d,"master-"+revision+suffix).toPath(),StandardCopyOption.REPLACE_EXISTING)
@@ -227,11 +242,17 @@ class StudioActivity:Activity() {
             }
         }.start()
     }
-    private fun export(backup:Boolean){
-        val t=take?:return;if(rendering)return;saveTitle()
+    private fun chooseExport(){
+        val t=take?:return;if(rendering||exporting||!TakeStore.masterReady(this,t))return
+        AlertDialog.Builder(this).setTitle("Format d’export")
+            .setItems(arrayOf("WAV 16 bits · écoute compatible","WAV 24 bits · production studio")){_,i->export(false,i==1)}
+            .setNegativeButton("Annuler",null).show()
+    }
+    private fun export(backup:Boolean,hd:Boolean=false){
+        val t=take?:return;if(rendering||exporting)return;saveTitle()
         if(!backup&&!TakeStore.masterReady(this,t))return
-        pendingExport=if(backup)TakeStore.path(this,t,"take.json") else TakeStore.master(this,t)
-        val i=Intent(Intent.ACTION_CREATE_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type=if(backup)"application/json" else "audio/wav";putExtra(Intent.EXTRA_TITLE,TakeStore.titleFile(t)+if(backup)".opiano.json" else ".wav")}
+        pendingExport=if(backup)TakeStore.path(this,t,"take.json") else if(hd)TakeStore.master(this,t) else TakeStore.preview(this,t)
+        val i=Intent(Intent.ACTION_CREATE_DOCUMENT).apply{addCategory(Intent.CATEGORY_OPENABLE);type=if(backup)"application/json" else "audio/wav";putExtra(Intent.EXTRA_TITLE,TakeStore.titleFile(t)+if(backup)".opiano.json" else if(hd)"-24bit.wav" else "-16bit.wav")}
         @Suppress("DEPRECATION")
         startActivityForResult(i,if(backup)BACKUP else EXPORT)
     }
@@ -242,7 +263,8 @@ class StudioActivity:Activity() {
     }
     @Deprecated("Activity API used for storage access")
     override fun onActivityResult(requestCode:Int,resultCode:Int,data:Intent?){
-        super.onActivityResult(requestCode,resultCode,data);val uri=data?.data?:return;if(resultCode!=RESULT_OK)return
+        super.onActivityResult(requestCode,resultCode,data);val uri=data?.data
+        if(resultCode!=RESULT_OK||uri==null){pendingExport=null;return}
         try{
             if(requestCode==IMPORT){
                 val bytes=contentResolver.openInputStream(uri)?.use{inp->
@@ -253,8 +275,40 @@ class StudioActivity:Activity() {
                 val imported=TakeStore.parse(bytes.toString(Charsets.UTF_8),true);TakeStore.save(this,imported);open(imported,true)
             }else if(requestCode==EXPORT||requestCode==BACKUP){
                 val f=pendingExport?:error("Fichier indisponible.")
-                val out=contentResolver.openOutputStream(uri,"w")?:error("Destination inaccessible.")
-                out.use{dst->f.inputStream().use{it.copyTo(dst)}};Toast.makeText(this,"Fichier exporté.",Toast.LENGTH_SHORT).show()
+                // Export the exact auditioned 16-bit PCM file, or the 24-bit
+                // master, with explicit truncation and read-back integrity check.
+                val source=f.inputStream();val expected=f.length();val resolver=applicationContext.contentResolver
+                exporting=true;updateProject()
+                Thread {
+                    val result=runCatching{
+                        val digest=java.security.MessageDigest.getInstance("SHA-256")
+                        source.use{inp->
+                            val out=resolver.openOutputStream(uri,"wt")?:error("Destination inaccessible.")
+                            out.use{dst->
+                                val b=ByteArray(65536);var count=0L
+                                while(true){val n=inp.read(b);if(n<0)break;if(n==0)continue;dst.write(b,0,n);digest.update(b,0,n);count+=n}
+                                require(count==expected){"Copie incomplète."}
+                            }
+                        }
+                        val hash=digest.digest()
+                        // Some document providers are write-only. When readable,
+                        // verify the bytes rather than trusting their reported size.
+                        val readback=runCatching{resolver.openInputStream(uri)}.getOrNull()
+                        if(readback!=null){
+                            val check=java.security.MessageDigest.getInstance("SHA-256")
+                            readback.use{inp->val b=ByteArray(65536);while(true){val n=inp.read(b);if(n<0)break;if(n>0)check.update(b,0,n)}}
+                            require(hash.contentEquals(check.digest())){"Le fichier exporté diffère du master. Réessaie."}
+                        }
+                        readback!=null
+                    }
+                    runOnUiThread{
+                        exporting=false
+                        if(!isDestroyed){
+                            updateProject()
+                            Toast.makeText(this,result.fold({if(it)"Fichier exporté et vérifié." else "Fichier exporté (relecture indisponible)."},{"Export impossible : ${it.message}"}),Toast.LENGTH_LONG).show()
+                        }
+                    }
+                }.start()
             }
         }catch(e:Exception){Toast.makeText(this,e.message?:"Export/import impossible.",Toast.LENGTH_LONG).show()}
         pendingExport=null

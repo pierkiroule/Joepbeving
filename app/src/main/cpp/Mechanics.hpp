@@ -53,13 +53,13 @@ class Mechanics {
  std::array<int,16> pedal{};
  std::array<unsigned,2> pedalVariant{};
  uint64_t frame=0;unsigned rate=48000;
- float scale=1,level=1,targetLevel=1,hp=0;Stereo infra{};uint64_t triggered=0;
+ float scale=1,level=1,targetLevel=1,hp=0;double tuningRatio=1.;Stereo infra{};uint64_t triggered=0;
  static float coeff(float hz,unsigned sr){return 1-std::exp(-2*3.14159265358979323846f*hz/sr);}
  void fire(const MechanicalSample* s,int ch,int kind,int note,float gain,float skip=0,float attack=.003f,float cutoff=5500){
   if(!s||s->pcm.size()<4||gain<.00005f)return;
   Aux* a=nullptr;for(auto& x:voices)if(!x.s){a=&x;break;}if(!a)return; // auxiliary sounds are never allowed to steal notes
   double pos=skip*bank->rate;if(pos>=s->pcm.size()/2-1)return;
-  const double pitch=(kind==1||kind==2)?std::exp2((note-int(s->key))/12.0):1.;
+  const double pitch=(kind==1||kind==2)?std::exp2((note-int(s->key))/12.0)*tuningRatio:1.;
   a->s=s;a->pos=pos;a->step=double(bank->rate)/rate*pitch;a->gain=gain*scale;a->ramp=0;a->rampStep=1.f/std::max(1.f,attack*rate);
   a->fade=1;a->cut=coeff(cutoff,rate);a->ch=ch;a->kind=kind;a->state={};a->pan=kind>=3?-.05f:std::clamp((note-64)/44.f,-1.f,1.f)*.12f;triggered++;
  }
@@ -72,6 +72,11 @@ public:
  unsigned active()const{unsigned n=0;for(auto& a:voices)if(a.s)n++;return n;}
  void shareFrom(const Mechanics& m){bank=m.bank;}
  void setRate(unsigned sr,bool studio){rate=sr;scale=studio?.38f/.60f:1;hp=coeff(24,rate);reset();}
+ void setTuning(double ratio){
+  const double change=ratio/tuningRatio;
+  for(auto& a:voices)if(a.s&&(a.kind==1||a.kind==2))a.step*=change;
+  tuningRatio=ratio;
+ }
  void setLevel(float v){targetLevel=std::clamp(v,0.f,1.8f);}
  void reset(){for(auto& v:voices)v={};for(auto& ch:held)ch.fill({});pedal.fill(0);pedalVariant.fill(0);frame=0;infra={};level=targetLevel;triggered=0;}
  void panic(){for(auto& a:voices)if(a.s)a.fade=std::exp(-1.f/(rate*.006f));for(auto& ch:held)ch.fill({});pedal.fill(0);}

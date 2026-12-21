@@ -41,6 +41,9 @@ class MainActivity : Activity() {
     private lateinit var record: Button
     private lateinit var studio: Button
     private lateinit var palette: Button
+    private lateinit var tune: Button
+    private var tuningHz=432
+    private var takeTuningHz=432
     private var sound=SoundSettings.DEFAULT
     private var takeSound=SoundSettings.DEFAULT
     private val recorder=TakeRecorder()
@@ -91,13 +94,14 @@ class MainActivity : Activity() {
         midi = getSystemService(Context.MIDI_SERVICE) as? MidiManager
         volumeControlStream = AudioManager.STREAM_MUSIC
         sound=SoundSettings.read(this)
+        tuningHz=TuningSettings.read(this)
         createUi()
         Thread {
             val ok = runCatching { Native.load(assets) }.getOrDefault(false)
             ui.post {
                 if (isFinishing || isDestroyed) return@post
                 loaded = ok; busy = false
-                if(ok)Native.setSound(sound)
+                if(ok){Native.setSound(sound);Native.setTuning(tuningHz)}
                 status.text = if (ok) "Écoute O•° ou branche ton piano en USB." else "La banque piano est introuvable ou invalide."
                 updateButtons()
                 if (started && ok && usbMidi() != null) connectMidi()
@@ -141,6 +145,11 @@ class MainActivity : Activity() {
                 sound=value;SoundSettings.save(this,value);Native.setSound(value)
             }
         };add(palette,10)
+        tune=button("Diapason · La $tuningHz Hz"){
+            TuningSettings.open(this,tuningHz){hz->
+                tuningHz=hz;TuningSettings.save(this,hz);Native.setTuning(hz);tune.text="Diapason · La $hz Hz"
+            }
+        };add(tune,10)
         connect = button("Connecter le piano") { connectMidi() }; add(connect, 10)
         activate = button("Activer O•°") { activateLocal() }; add(activate,10)
         restore = button("Restaurer le piano") { cancelPreview(); restoreLocal(); Native.panic(); if (localMuted) status.text = "Restauration impossible. Réactive Local Control sur le clavier." else status.text = "Piano original restauré."; updateButtons() }; add(restore,28)
@@ -261,13 +270,13 @@ class MainActivity : Activity() {
     }
     private fun startRecording(){
         if(!receiving||!loaded||busy)return
-        cancelPreview();takeSound=sound;recorder.start();status.text="Enregistrement MIDI · Joue librement.";updateButtons()
+        cancelPreview();takeSound=sound;takeTuningHz=tuningHz;recorder.start();status.text="Enregistrement MIDI · Joue librement.";updateButtons()
     }
     private fun finishRecording(open:Boolean){
         if(!recorder.isRunning())return
         val t=recorder.stop()
         if(t!=null){
-            try{t.sound=takeSound;TakeStore.save(this,t);status.text="Prise enregistrée.";if(open)openStudio(t.id)}
+            try{t.sound=takeSound;t.tuningHz=takeTuningHz;TakeStore.save(this,t);status.text="Prise enregistrée.";if(open)openStudio(t.id)}
             catch(e:Exception){status.text="Impossible de sauvegarder la prise : ${e.message}"}
         }else status.text="Aucune note enregistrée."
         updateButtons()
@@ -281,9 +290,10 @@ class MainActivity : Activity() {
         record.isEnabled=recorder.isRunning()||(loaded&&!busy&&receiving)
         studio.isEnabled=loaded&&!busy&&!recorder.isRunning()
         palette.isEnabled=loaded&&!busy&&!recorder.isRunning()
+        tune.isEnabled=palette.isEnabled
         record.text=if(recorder.isRunning())"Arrêter et produire" else "Enregistrer"
         listen.text=if(previewPlaying) "Arrêter la démo" else "Écouter la démo"
-        for(b in listOf(connect,activate,restore,listen,record,studio,palette))b.alpha=if(b.isEnabled)1f else .38f
+        for(b in listOf(connect,activate,restore,listen,record,studio,palette,tune))b.alpha=if(b.isEnabled)1f else .38f
     }
     private fun updateMetrics() {
         if(!loaded)return

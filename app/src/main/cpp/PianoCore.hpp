@@ -58,7 +58,7 @@ class PianoCore {
  unsigned voiceLimit=64;bool studio=false;
  std::array<bool,16> sustain{};std::array<float,16> soft{};
  std::array<int,16> pedal{};Mechanics mechanics;uint64_t playedFrames=0;
- unsigned sampleRate=48000;
+ unsigned sampleRate=48000;int tuningHz=440;double tuningRatio=1.;
  SoundDesign sound{};uint32_t soundCode=defaultSound;
  struct Particle {Sample sample;float gain=0,level=0,attack=0,decay=0,pan=0,coef=0;Stereo filtered{};int channel=0;};
  std::array<Particle,8> particles{};
@@ -85,7 +85,7 @@ class PianoCore {
   Particle* part=nullptr;for(auto& x:particles)if(!x.sample.zone){part=&x;break;}if(!part)return;
   const auto& tuning=keyInfo[0][note];
   *part={};part->channel=v.channel;
-  part->sample={zone,double(tuning.offset+(sound.motion==1?bankRate*.045f:0)),double(bankRate)/sampleRate*std::exp2((note-zone->root)/12.)*tuning.pitch,tuning.trim};
+  part->sample={zone,double(tuning.offset+(sound.motion==1?bankRate*.045f:0)),double(bankRate)/sampleRate*std::exp2((note-zone->root)/12.)*tuning.pitch*tuningRatio,tuning.trim};
   part->level=(studio?.38f:.60f)*amount*(sound.motion==1?.075f:.16f)*std::sqrt(v.velocity/127.f);
   part->attack=part->level/(sampleRate*(sound.motion==1?.055f:.012f));
   part->decay=std::exp(-1.f/(sampleRate*(sound.motion==1?.48f:.28f)));
@@ -173,6 +173,16 @@ public:
  bool ready()const{return zones&&!zones->empty();}
  size_t zoneCount() const {return zones?zones->size():0;}
  bool loadMechanics(const uint8_t* p,size_t size){if(!mechanics.load(p,size))return false;mechanics.setRate(sampleRate,studio);return true;}
+ // Retune the existing pitched voices and future notes together; preserve
+ // actual pitchless hammer/key/pedal recordings. No added latency or pitch-shift effect.
+ void setTuning(int hz){
+  hz=std::clamp(hz,415,455);if(hz==tuningHz)return;
+  const double ratio=hz/440.,change=ratio/tuningRatio;
+  for(auto& v:voices)if(v.alive&&v.sample.zone)v.sample.step*=change;
+  for(auto& p:particles)if(p.sample.zone)p.sample.step*=change;
+  mechanics.setTuning(ratio);tuningHz=hz;tuningRatio=ratio;
+ }
+ int tuning()const{return tuningHz;}
  void setSound(uint32_t code){
   if(code==soundCode)return;
   auto next=SoundDesign::decode(code);
@@ -229,12 +239,12 @@ public:
   const float registerPan=std::clamp((a-64)/43.f,-1.f,1.f);
   const float position=registerPan*(.20f+.42f*depth)*(a<45?.65f:1.f);
   const auto& tuning=keyInfo[layer][a];
-  float fundamental=440.f*std::exp2((a-69)/12.f);
+  float fundamental=tuningHz*std::exp2((a-69)/12.f);
   // Noct already supplies a gentle harmonic profile. Apply a restrained
   // dynamic felt voicing without artificially detuning or stretching it.
   float hz=std::max(fundamental*2.15f,(3100.f+vel*3400.f)*(1.f-.23f*soft[ch]));
   *v={};v->note=a;v->channel=ch;v->held=true;v->alive=true;v->velocity=b;v->began=playedFrames;
-  v->sample={zone,double(tuning.offset),double(bankRate)/sampleRate*std::exp2((a-zone->root)/12.0)*tuning.pitch,tuning.trim};
+  v->sample={zone,double(tuning.offset),double(bankRate)/sampleRate*std::exp2((a-zone->root)/12.0)*tuning.pitch*tuningRatio,tuning.trim};
   v->target=(studio?.38f:.60f)*std::pow(vel,1.18f)*(1.f-.24f*soft[ch]);
   v->attack=v->target/(sampleRate*(.0018f+.002f*(1-vel)));
   v->coef=1-std::exp(-2*pi*hz/sampleRate);
