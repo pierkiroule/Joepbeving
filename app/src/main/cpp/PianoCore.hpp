@@ -21,22 +21,54 @@ namespace organique {
 struct Zone {int lo=0,hi=0,root=0,layer=0; std::vector<int16_t> pcm;float trim=1;};
 struct Sample {
  const Zone* zone=nullptr;double pos=0,step=1;float weight=0;
- // 4-point cubic Hermite. Measured against an analytic sine resampled
- // 44.1 to 48 kHz, linear interpolation was +1.7 dB wrong at 10 kHz and
- // +4.4 dB at 15 kHz once its images are counted: the error was louder than
- // the signal it was meant to carry. The cubic brings those to -24 and -12 dB
- // for a dozen more operations per sample.
- Stereo next(){
-  if(!zone||weight<=0)return {};
-  const auto& d=zone->pcm;const size_t frames=d.size()/2,p=size_t(pos);
-  if(p+2>=frames){zone=nullptr;return {};}
-  const float t=float(pos-p),fade=std::min(1.f,float(frames-2-p)/2205.f),scale=zone->trim*weight*fade/32768.f;
-  pos+=step;
+ // Eight-tap windowed sinc, table driven. The 44.1 kHz bank is played at 48 kHz,
+ // so every note is resampled and the interpolator is in the signal path of
+ // every voice: a four-point cubic measured -24 dB of error at 10 kHz and -12 dB
+ // at 15 kHz against an analytic sine, which is a haze sitting on the top of the
+ // whole instrument. The eight-tap Blackman sinc takes those to -56, -42 and
+ // -19 dB for four more multiply-adds per channel, and the table means no
+ // transcendental function runs in the callback. Below the fourth sample the kernel has no room
+ // to reach backwards, so the cubic covers the first few microseconds.
+ static constexpr int phases=256,taps=8;
+ static const float* table(){
+  static const std::vector<float> t=[]{
+   std::vector<float> w(size_t(phases)*taps);
+   for(int k=0;k<phases;k++){
+    const double frac=double(k)/phases;double sum=0;
+    for(int i=0;i<taps;i++){
+     const double x=frac+3.0-i;
+     const double sinc=std::abs(x)<1e-9?1.0:std::sin(pi*x)/(pi*x);
+     const double win=.42+.5*std::cos(pi*x/4.0)+.08*std::cos(2*pi*x/4.0);
+     const double v=sinc*win;w[size_t(k)*taps+i]=float(v);sum+=v;
+    }
+    for(int i=0;i<taps;i++)w[size_t(k)*taps+i]/=float(sum);
+   }
+   return w;
+  }();
+  return t.data();
+ }
+ Stereo cubic(size_t p,float t,float scale)const{
+  const auto& d=zone->pcm;
   const int16_t* a=&d[2*(p?p-1:p)];const int16_t* b=&d[2*p];const int16_t* c=&d[2*p+2];const int16_t* e=&d[2*p+4];
   const float t2=t*t,t3=t2*t;
   const float w0=-.5f*t3+t2-.5f*t,w1=1.5f*t3-2.5f*t2+1.f,w2=-1.5f*t3+2.f*t2+.5f*t,w3=.5f*t3-.5f*t2;
   return {(w0*a[0]+w1*b[0]+w2*c[0]+w3*e[0])*scale,
           (w0*a[1]+w1*b[1]+w2*c[1]+w3*e[1])*scale};
+ }
+ Stereo next(){
+  if(!zone||weight<=0)return {};
+  const auto& d=zone->pcm;const size_t frames=d.size()/2,p=size_t(pos);
+  if(p+4>=frames){zone=nullptr;return {};}
+  const float t=float(pos-p),fade=std::min(1.f,float(frames-4-p)/2205.f),scale=zone->trim*weight*fade/32768.f;
+  pos+=step;
+  if(p<4)return cubic(p,t,scale);
+  // t can round to exactly 1.0f, which would index one row past the table.
+  const int phase=std::min(phases-1,int(t*float(phases)));
+  const float* w=table()+size_t(phase)*taps;
+  const int16_t* s0=&d[2*(p-3)];
+  float l=0,r=0;
+  for(int i=0;i<taps;i++){l+=w[i]*s0[2*i];r+=w[i]*s0[2*i+1];}
+  return {l*scale,r*scale};
  }
 };
 struct Voice {
@@ -52,6 +84,8 @@ struct Voice {
  Stereo pole1{},pole2{},pole3{};
  // Bright sheen of the felt surface, with its own short envelope.
  float sheenEnv=0,sheenDecay=0,sheenGain=0;
+ // Velocity-driven opening of the voice, above 1.2 kHz.
+ Stereo presenceLP{};float presenceGain=0,presenceCoef=0;
  float partnerGain=0,partnerInc=0,partnerMax=1;
  double baseStep=1,partnerStep=1;
  float drift=1,driftTarget=1,partnerDrift=1,partnerDriftTarget=1;
@@ -383,6 +417,9 @@ public:
   v->feltStage=felt.cutoff<.98f;
   const auto sheen=sheenResponse(feltAmount(feltDarken,vel/127.f),float(sampleRate));
   v->sheenGain=sheen.gain;v->sheenDecay=sheen.decay;v->sheenEnv=1.f;
+  const auto presence=presenceResponse(vel,feltDarken);
+  v->presenceGain=presence.gain;
+  v->presenceCoef=1-std::exp(-2*pi*1200.f/sampleRate);
   v->coef3=1-std::exp(-2*pi*std::min(sampleRate*.45f,hz*felt.cutoff)/sampleRate);
   v->left=std::cos((position+1)*pi/4)*1.41421356f;v->right=std::sin((position+1)*pi/4)*1.41421356f;
   v->width=.55f+(.32f+.20f*depth)*smooth((a-33)/36.f);
@@ -433,6 +470,13 @@ public:
     if(v.sheenGain>0){
      l+=(a.l-l)*v.sheenEnv*v.sheenGain;r+=(a.r-r)*v.sheenEnv*v.sheenGain;
      v.sheenEnv*=v.sheenDecay;
+    }
+    // The shelf sits above 1.2 kHz, where the takes still have something to
+    // give: a shelf higher up would have nothing to lift, which is what the
+    // first attempt measured.
+    if(v.presenceGain>0){
+     v.presenceLP.l+=v.presenceCoef*(l-v.presenceLP.l);v.presenceLP.r+=v.presenceCoef*(r-v.presenceLP.r);
+     l+=(l-v.presenceLP.l)*v.presenceGain;r+=(r-v.presenceLP.r)*v.presenceGain;
     }
     float mid=.5f*(l+r),side=.5f*(l-r)*v.width;
     const float left=(mid+side)*v.gain*v.left,right=(mid-side)*v.gain*v.right;

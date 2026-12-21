@@ -389,8 +389,8 @@ int main(int argc,char** argv){
    return 10*std::log10(num/den);
   };
   const double e5=resampleError(5000),e10=resampleError(10000),e15=resampleError(15000);
-  assert(e5<-40&&e10<-20&&e15<-10);
   std::cout<<"Reader: error "<<e5<<" / "<<e10<<" / "<<e15<<" dB at 5/10/15 kHz\n";
+  assert(e5<-50&&e10<-35&&e15<-15);
  }
 
  // ---- 9. Silence, ceiling and cost --------------------------------------

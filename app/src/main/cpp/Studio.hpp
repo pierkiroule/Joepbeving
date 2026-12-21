@@ -45,12 +45,24 @@ class StudioRoom {
  std::array<size_t,4> at{};
  std::array<float,4> damp{},feedback{};
  Lowpass low{130},high{3700};
+ // Four discrete early reflections before the diffuse tail. Without them the
+ // export only has the tail, which reads as a wash sitting on the note instead
+ // of a room around it -- the difference between a reverb and a space.
+ static constexpr size_t preSize=2048;   // 42 ms, power of two for the wrap
+ static constexpr int tapMs[4]={11,17,23,29};
+ std::vector<Stereo> pre{std::vector<Stereo>(preSize,Stereo{})};size_t preAt=0;
 public:
  StudioRoom(){
   const int ms[]={31,37,43,59};
   for(int i=0;i<4;i++){lines[i].resize(ms[i]*48+1);feedback[i]=std::pow(.001f,ms[i]/1750.f);}
  }
  Stereo process(Stereo x){
+  pre[preAt]=x;
+  const Stereo e0=pre[(preAt-tapMs[0]*48)&(preSize-1)],e1=pre[(preAt-tapMs[1]*48)&(preSize-1)];
+  const Stereo e2=pre[(preAt-tapMs[2]*48)&(preSize-1)],e3=pre[(preAt-tapMs[3]*48)&(preSize-1)];
+  preAt=(preAt+1)&(preSize-1);
+  const Stereo early{.09f*(e0.l+e1.r*.72f+e2.l*.52f+e3.r*.38f),
+                     .09f*(e0.r+e1.l*.72f+e2.r*.52f+e3.l*.38f)};
   auto b=low.process(x);auto h=high.process({x.l-b.l,x.r-b.r});
   std::array<float,4> y{};
   for(int i=0;i<4;i++){y[i]=lines[i][at[i]];damp[i]+=.27f*(y[i]-damp[i]);}
@@ -58,7 +70,7 @@ public:
   const float a[]={.5f*(d[0]+d[1]+d[2]+d[3]),.5f*(d[0]-d[1]+d[2]-d[3]),.5f*(d[0]+d[1]-d[2]-d[3]),.5f*(d[0]-d[1]-d[2]+d[3])};
   const float in[]={h.l,h.r,h.l*.7f,-h.r*.7f};
   for(int i=0;i<4;i++){lines[i][at[i]]=in[i]*.32f+a[i]*feedback[i];at[i]=(at[i]+1)%lines[i].size();}
-  return {.5f*(y[0]+y[2]),.5f*(y[1]+y[3])};
+  return {early.l+.5f*(y[0]+y[2]),early.r+.5f*(y[1]+y[3])};
  }
 };
 // Stereo minimum-phase EQ: identical coefficients in both channels,

@@ -62,6 +62,22 @@ inline Sheen sheenResponse(float amount,float sr){
  s.decay=std::exp(-1.f/(sr*(.070f+.110f*f)));   // 70 to 180 ms
  return s;
 }
+// Velocity moves the colour, not only the level. A harder strike compresses the
+// felt, lifts the hammer higher before contact and excites the string nearer its
+// end, so the voice opens up as the hand works harder. Without it the piano is
+// one snapshot played at three levels: measured on C4, the spectral centroid
+// only travelled from 327 Hz at MIDI 30 to 380 Hz at 127, which is the colour of
+// a single take. The three takes of the bank are close in tone, so the contrast
+// has to come from the voicing.
+struct Presence {float gain=0;};
+inline Presence presenceResponse(float velocity,float felt){
+ const float v=std::clamp(velocity,0.f,1.f),f=std::clamp(felt,0.f,1.f);
+ Presence p;
+ // Nothing added at the softest touch, six decibels of top at the hardest,
+ // and the felt takes most of it back because a felted hammer cannot open.
+ p.gain=std::pow(v,1.4f)*(1.f-.60f*f);
+ return p;
+}
 // The felt is heard most on soft playing, where the hammer barely lifts.
 inline float feltAmount(float felt,float velocity){
  const float f=std::clamp(felt,0.f,1.f),softness=1.f-std::clamp(velocity,0.f,1.f);
