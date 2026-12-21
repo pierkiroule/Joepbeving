@@ -131,13 +131,13 @@ class StudioActivity:Activity() {
         tagList=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};add(tagList!!,6)
         add(button("Matière & mouvement"){
             if(!rendering){
-                var draft=t.sound;var draftTone=t.tone
-                SoundSettings.open(this,t.sound,t.tone,onClose={
-                    if(draft!=t.sound||draftTone!=t.tone){t.sound=draft;t.tone=draftTone;t.revision++
+                var draft=t.sound;var draftTone=t.tone;var draftAmbience=t.ambience
+                SoundSettings.open(this,t.sound,t.tone,t.ambience,onClose={
+                    if(draft!=t.sound||draftTone!=t.tone||draftAmbience!=t.ambience){t.sound=draft;t.tone=draftTone;t.ambience=draftAmbience;t.revision++
                         runCatching{TakeStore.save(this,t)}.onFailure{Toast.makeText(this,"Sauvegarde impossible.",Toast.LENGTH_SHORT).show()}
                         updateProject()
                     }
-                }){v,newTone->draft=v;draftTone=newTone}
+                }){v,newTone,newAmbience->draft=v;draftTone=newTone;draftAmbience=newAmbience}
             }
         },8)
         tuningButton=button("Diapason · La ${t.tuningHz} Hz"){
@@ -225,7 +225,7 @@ class StudioActivity:Activity() {
                 require(Native.load(ctx.assets)){"Banque de piano indisponible."}
                 val seconds=t.duration/1e6+4
                 require(d.usableSpace>(seconds*48000*18).toLong()+24_000_000){"Espace de stockage insuffisant."}
-                val metrics=Native.produce(t.events,t.duration,tags,t.sound,t.tuningHz,t.tone,base)?:error("Le calcul du master a échoué.")
+                val metrics=Native.produce(t.events,t.duration,tags,t.sound,t.tuningHz,t.tone,t.ambience,base)?:error("Le calcul du master a échoué.")
                 for(suffix in listOf(".wav","-preview.wav",".peaks")){
                     val from=File(base+suffix);require(from.isFile&&from.length()>0)
                     Files.move(from.toPath(),File(d,"master-"+revision+suffix).toPath(),StandardCopyOption.REPLACE_EXISTING)
