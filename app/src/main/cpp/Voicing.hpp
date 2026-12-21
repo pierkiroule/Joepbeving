@@ -46,6 +46,22 @@ inline Felt feltResponse(float amount){
  r.tilt=1.f-.30f*f;            // the felt also swallows the action noise
  return r;
 }
+// The surface of the felt still glistens. The body filter models what felt does
+// to the string: it takes the top away and slows the contact. But the fibres
+// themselves brush the string for a few milliseconds, and that contact leaves a
+// short sheen on top that the body filter never produces. It is handed back for
+// a moment and then closes, which is what makes it read as a surface rather
+// than as brightness: a felted piano is dark inside and alive on the skin.
+// Strongest under a soft touch, because that is when the felt, not the hammer,
+// is doing the work.
+struct Sheen {float gain=0,decay=0;};
+inline Sheen sheenResponse(float amount,float sr){
+ const float f=std::clamp(amount,0.f,1.f);
+ Sheen s;
+ s.gain=f;                                 // all of what the felt removed
+ s.decay=std::exp(-1.f/(sr*(.070f+.110f*f)));   // 70 to 180 ms
+ return s;
+}
 // The felt is heard most on soft playing, where the hammer barely lifts.
 inline float feltAmount(float felt,float velocity){
  const float f=std::clamp(felt,0.f,1.f),softness=1.f-std::clamp(velocity,0.f,1.f);
