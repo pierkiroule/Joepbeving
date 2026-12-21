@@ -177,7 +177,7 @@ inline StudioResult produce(const PianoCore& source,const std::vector<StudioEven
  raw.close();for(int i=0;i<16;i++)peak.add({});const double lufs=meter.value(),pk=dbLevel(peak.peak);
  if(lufs < -70||peak.peak<1e-8)return result;
  // Peak-priority mastering: never trade peak safety for reaching a LUFS target.
- const double gain=std::min({-16.-lufs,-3.-pk,12.});
+ const double gain=std::min({-16.-lufs,-3.-pk,18.});
  const float scale=dbGain(float(gain));
  std::ifstream input(base+".f32",std::ios::binary);
  std::ofstream master(base+".wav",std::ios::binary|std::ios::trunc),preview(base+"-preview.wav",std::ios::binary|std::ios::trunc),wave(base+".peaks",std::ios::binary|std::ios::trunc);

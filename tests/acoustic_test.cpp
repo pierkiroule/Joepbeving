@@ -1,0 +1,334 @@
+#include "../app/src/main/cpp/Demo.hpp"
+#include "../app/src/main/cpp/Studio.hpp"
+#include <cassert>
+#include <cmath>
+#include <fstream>
+#include <iostream>
+#include <iterator>
+#include <chrono>
+#include <complex>
+#include <vector>
+
+// Acoustic behaviour of the live engine, measured on the real bank: velocity
+// layers, sympathetic strings, felt, action noise, organic variation, depth
+// and natural dynamics. Every check compares audio, not UI flags.
+namespace {
+using organique::PianoCore;
+struct Bands {double total=0,low=0,high=0,side=0,mid=0;};
+
+double energy(const std::vector<float>& x){double s=0;for(float v:x)s+=double(v)*v;return s;}
+double rms(const std::vector<float>& x){return x.empty()?0:std::sqrt(energy(x)/x.size());}
+double db(double x){return 20*std::log10(std::max(x,1e-12));}
+
+// One-pole split: everything above ~2 kHz against everything below.
+Bands bands(const std::vector<float>& x){
+ Bands b;const float a=float(1-std::exp(-2*organique::pi*2000.0/48000.0));float lp=0;
+ for(size_t i=0;i+1<x.size();i+=2){
+  const float l=x[i],r=x[i+1];lp+=a*(.5f*(l+r)-lp);const float hi=.5f*(l+r)-lp;
+  b.total+=double(l)*l+double(r)*r;b.low+=double(lp)*lp;b.high+=double(hi)*hi;
+  b.mid+=double(l+r)*(l+r);b.side+=double(l-r)*(l-r);
+ }
+ return b;
+}
+
+// Spectral centroid above 300 Hz, so a low thump in one take is never
+// mistaken for timbre. 1024-point radix-2 FFT, 47 Hz bins.
+void fft(std::vector<std::complex<double>>& a){
+ const size_t n=a.size();
+ for(size_t i=1,j=0;i<n;i++){size_t bit=n>>1;for(;j&bit;bit>>=1)j^=bit;j^=bit;if(i<j)std::swap(a[i],a[j]);}
+ for(size_t len=2;len<=n;len<<=1){
+  const double ang=-2*organique::pi/len;const std::complex<double> wl(std::cos(ang),std::sin(ang));
+  for(size_t i=0;i<n;i+=len){std::complex<double> w(1);for(size_t j=0;j<len/2;j++){
+   const auto u=a[i+j],v=a[i+j+len/2]*w;a[i+j]=u+v;a[i+j+len/2]=u-v;w*=wl;}}
+ }
+}
+double centroid(const std::vector<float>& x){
+ const size_t n=1024;std::vector<std::complex<double>> a(n);
+ const float hp=float(1-std::exp(-2*organique::pi*300.0/48000.0));float s1=0,s2=0;
+ for(size_t i=0;i<n&&2*i+1<x.size();i++){
+  const float m=.5f*(x[2*i]+x[2*i+1]);
+  s1+=hp*(m-s1);s2+=hp*(s1-s2);
+  a[i]=std::complex<double>((m-s2)*(.5-.5*std::cos(2*organique::pi*i/(n-1))),0);
+ }
+ fft(a);double num=0,den=0;
+ for(size_t k=7;k<n/2;k++){const double m=std::norm(a[k]);num+=m*double(k)*48000.0/n;den+=m;}
+ return den>0?num/den:0;
+}
+
+// Capture a phrase and return the interleaved stereo output.
+struct Capture {std::vector<float> audio;float peak=0;bool finite=true;};
+template<class F> Capture record(PianoCore& p,F score,int blocks,int block=256){
+ Capture c;std::vector<float> b(block*2);
+ for(int i=0;i<blocks;i++){
+  score(i);
+  p.render(b.data(),block);
+  for(float v:b){c.peak=std::max(c.peak,std::abs(v));if(!std::isfinite(v))c.finite=false;}
+  c.audio.insert(c.audio.end(),b.begin(),b.end());
+ }
+ return c;
+}
+
+// Goertzel magnitude at one frequency, used to check that the sympathetic
+// lines ring at their own pitch and not at the played one.
+double tone(const std::vector<float>& x,double hz,double rate=48000){
+ const double w=2*organique::pi*hz/rate,cs=std::cos(w);double q1=0,q2=0;
+ for(size_t i=0;i+1<x.size();i+=2){const double v=.5*(x[i]+x[i+1]);const double q0=v+2*cs*q1-q2;q2=q1;q1=q0;}
+ return std::sqrt(std::max(0.0,q1*q1+q2*q2-2*cs*q1*q2));
+}
+
+double rmsDifference(const std::vector<float>& a,const std::vector<float>& b){
+ assert(a.size()==b.size());double s=0;
+ for(size_t i=0;i<a.size();i++){const double d=double(a[i])-b[i];s+=d*d;}
+ return std::sqrt(s/a.size());
+}
+}
+
+int main(int argc,char** argv){
+ assert(argc==3);
+ auto read=[](const char* path){std::ifstream f(path,std::ios::binary);assert(f);return std::vector<uint8_t>((std::istreambuf_iterator<char>(f)),{});};
+ PianoCore p;
+ {auto b=read(argv[1]);assert(p.load(b.data(),b.size()));}
+ {auto b=read(argv[2]);assert(p.loadMechanics(b.data(),b.size()));}
+ p.setRate(48000);
+ p.setTone(organique::defaultTone);
+ p.setSound(organique::defaultSound);
+
+ // ---- 1. Velocity layers and natural dynamics -----------------------------
+ // The recorded takes change at 52 and 86. A continuous engine must not step
+ // at those seams, must get brighter with velocity, and must cover a musical
+ // dynamic range without a jump.
+ for(int note:{36,60,84}){
+  std::vector<double> level(128,0);
+  for(int v=20;v<=120;v+=4){
+   p.reset();p.event(0x90,note,v);
+   auto c=record(p,[](int){},20);
+   assert(c.finite);
+   level[v]=bands(c.audio).total;
+  }
+  // Level rises with velocity, without a dip bigger than a fraction of a dB.
+  for(int v=24;v<=116;v+=4)assert(level[v]>level[v-4]*.86);
+  // The recorded takes are level-matched, so the curve carries the whole
+  // musical range: pp to ff must be close to what an acoustic piano covers.
+  const double range=10*std::log10(level[120]/level[20]);
+  assert(range>24&&range<36);
+  // Timbre opens up with velocity, and the two recorded-layer seams stay
+  // within the natural variation of the takes.
+  auto timbre=[&](int v){p.reset();p.event(0x90,note,v);return centroid(record(p,[](int){},4).audio);};
+  const double soft=timbre(20),hard=timbre(120);
+  // Every register opens up with velocity; the bass and mid also gain a
+  // clearly wider spectrum. The top octaves of the bank are naturally close
+  // in timbre between takes, so only the direction is asserted there.
+  assert(hard>soft);
+  if(note<=60)assert(hard>soft*1.15);
+  const double seam0=std::abs(timbre(53)/timbre(51)-1),seam1=std::abs(timbre(87)/timbre(85)-1);
+  assert(seam0<.6&&seam1<.6);
+  std::cout<<"Note "<<note<<": velocity range "<<range<<" dB, centroid "<<soft<<" -> "<<hard
+           <<" Hz, seam steps "<<seam0*100<<"% / "<<seam1*100<<"%\n";
+ }
+
+ // ---- 2. Sympathetic strings ---------------------------------------------
+ {
+  // The bank itself: pedal down must ring far longer than pedal down-up.
+  organique::Sympathetic s;s.setRate(48000);
+  // Broadband excitation, like the piano bus: a single sine would only drive
+  // a line whose own partials happen to match it. Half a second is enough for
+  // the high-Q line to build up.
+  auto tail=[&](float pedal){
+   s.clear();const int notes[2]={60,64};s.setChord(notes,2,pedal,.45f);
+   std::vector<float> out;unsigned rng=99;
+   for(int i=0;i<48000*2;i++){
+    float x=0.f;
+    if(i<48000/2){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;x=float(rng&65535)/65535.f*.7f-.35f;}
+    out.push_back(s.process({x,x}).l);
+   }
+   // The pedal-up line decays by 60 dB in 90 ms, the pedal-down line takes
+   // seconds: measured just after the excitation stops.
+   double late=0;for(size_t i=48000/2+4800;i<48000/2+9600;i++)late+=double(out[i])*out[i];
+   return late;
+  };
+  const double open=tail(1.f),shut=std::max(tail(0.f),1e-30);
+  assert(open>shut*10);
+  std::cout<<"Sympathetic tail with pedal "<<10*std::log10(open/shut)<<" dB above pedal-up\n";
+  // The lines must ring at their own pitch. Count the periods of a line tuned
+  // to A4 while it is driven by the same A4.
+  s.clear();const int one[1]={69};s.setChord(one,1,1.f,.6f);
+  std::vector<float> out;for(int i=0;i<48000*3;i++){
+   const float x=i<4800?.3f*std::sin(2*organique::pi*440.f*i/48000.f):0.f;
+   out.push_back(s.process({x,x}).l);
+  }
+  // Two seconds of periods, so the +-1 crossing quantisation is under 1 Hz.
+  unsigned crossings=0;
+  for(size_t i=4801;i<=4800+96000;i++)if(out[i-1]<=0.f&&out[i]>0.f)crossings++;
+  const double measured=crossings/2.0;
+  assert(std::abs(measured-440)<3);
+  std::cout<<"Sympathetic line tuned to "<<measured<<" Hz for A4\n";
+  // Eight lines driven by full-scale noise must never run away.
+  s.clear();const int chord[8]={24,36,48,60,64,67,72,76};s.setChord(chord,8,1.f,1.f);
+  unsigned rng=7;float peak=0;
+  for(int i=0;i<48000*20;i++){
+   rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;const float x=float(rng&65535)/65535.f*2-1;
+   const auto y=s.process({x,x});assert(std::isfinite(y.l));peak=std::max(peak,std::abs(y.l));
+  }
+  assert(peak<1.0f);
+  std::cout<<"Sympathetic bank: stable under 20 s of full-scale noise, peak "<<peak<<"\n";
+
+  // Integration: the engine only opens the bank for undamped, unplayed notes,
+  // and the pedal makes it speak.
+  p.reset();p.setSound(organique::defaultSound);
+  assert(p.resonanceLines()==0&&p.resonanceLevel()==0.f);
+  p.event(0x90,48,90);
+  record(p,[](int){},4);
+  const unsigned dry=p.resonanceLines();
+  assert(dry>0);
+  const float dryLevel=p.resonanceLevel();
+  p.event(0xb0,64,127);
+  record(p,[](int){},8);
+  const unsigned wet=p.resonanceLines();
+  assert(wet>=dry);
+  // Opening the dampers must make the bank louder, not just present.
+  assert(p.resonanceLevel()>dryLevel*2.f);
+  std::cout<<"Sympathetic bank: "<<wet<<" strings, level "<<dryLevel<<" -> "<<p.resonanceLevel()<<"\n";
+  p.reset();assert(p.resonanceLines()==0&&p.resonanceLevel()==0.f);
+ }
+
+ // ---- 3. Felt voicing ----------------------------------------------------
+ {
+  auto voicing=[&](int felt){
+   p.setTone((organique::defaultTone&~127u)|unsigned(felt));
+   p.reset();p.event(0x90,60,80);
+   auto c=record(p,[](int){},24);
+   const auto b=bands(c.audio);
+   return std::array<double,2>{b.high/std::max(1e-12,b.total),double(c.peak)};
+  };
+  const auto open=voicing(0),natural=voicing(50),felt=voicing(100);
+  // 50 is neutral; above it the felt pole takes over, below it the piano
+  // opens up slightly. Felt must be clearly darker and softer, never brighter.
+  assert(open[0]>=natural[0]);
+  assert(natural[0]>felt[0]*1.5);
+  assert(open[1]>felt[1]*1.15);
+  p.setTone(organique::defaultTone);
+  std::cout<<"Felt: high-band share "<<open[0]<<" -> "<<natural[0]<<" -> "<<felt[0]
+           <<", attack "<<open[1]<<" -> "<<felt[1]<<"\n";
+ }
+
+ // ---- 4. Action noise ---------------------------------------------------
+ {
+  auto strike=[&](int mechanics){
+   p.setSound((organique::defaultSound&~(127u))|unsigned(mechanics));
+   p.reset();p.event(0x90,45,60);
+   return record(p,[](int){},40).audio;
+  };
+  // Same strike twice: what the two renders differ by is exactly the action.
+  const auto silent=strike(0),full=strike(100);
+  assert(silent.size()==full.size());
+  std::vector<float> action(silent.size());
+  for(size_t i=0;i<action.size();i++)action[i]=full[i]-silent[i];
+  const double level=energy(action)/energy(silent);
+  assert(level>.0002&&level<.2);
+  // The thump is held for ~75 ms and then fades: nearly all of it lands in
+  // the first 150 ms, unlike the string that follows.
+  std::vector<float> head(action.begin(),action.begin()+14400);
+  assert(energy(head)>energy(action)*.6);
+  p.setSound(organique::defaultSound);
+  // The felt swallows the action too.
+  auto feltAction=[&](int felt){
+   p.setTone((organique::defaultTone&~127u)|unsigned(felt));
+   p.reset();p.event(0x90,45,60);
+   return energy(record(p,[](int){},8).audio);
+  };
+  const auto openAction=feltAction(0),feltedAction=feltAction(100);
+  assert(openAction>feltedAction*1.05);
+  p.setTone(organique::defaultTone);
+  std::cout<<"Action: "<<10*std::log10(level)<<" dB below the strike, "
+           <<"felt changes it by "<<10*std::log10(feltedAction/openAction)<<" dB\n";
+ }
+
+ // ---- 5. Organic variation ----------------------------------------------
+ {
+  // Two identical strikes must not be bit-identical: different tuning, level,
+  // start offset and string drift, as on a real instrument.
+  p.reset();
+  p.event(0x90,60,72);
+  auto first=record(p,[](int){},40).audio;
+  p.event(0x80,60,64);
+  record(p,[](int){},400);
+  p.event(0x90,60,72);
+  auto second=record(p,[](int){},40).audio;
+  const double diff=rmsDifference(first,second);
+  const double level=db(rms(first))-db(rms(second));
+  assert(diff>rms(first)*.02);
+  assert(std::abs(level)<1.5);
+  // ...and a held note must drift: the two halves of a long note are not a
+  // loop of one recorded phase.
+  p.reset();p.event(0x90,57,70);
+  auto longNote=record(p,[](int){},240).audio;
+  const size_t half=longNote.size()/2;
+  std::vector<float> a(longNote.begin(),longNote.begin()+long(half)),b(longNote.begin()+long(half),longNote.end());
+  assert(rmsDifference(a,b)>0);
+  std::cout<<"Two strikes differ by "<<db(diff/rms(first))<<" dB relative, level match "
+           <<level<<" dB\n";
+ }
+
+ // ---- 6. Depth and stereo image -----------------------------------------
+ {
+  auto field=[&](int depth){
+   p.setSound((organique::defaultSound&~(127u<<25))|(unsigned(depth)<<25));
+   p.reset();p.event(0xb0,64,127);p.event(0x90,48,85);p.event(0x90,55,80);p.event(0x90,64,78);
+   auto c=record(p,[&](int i){if(i==30){p.event(0x80,48,64);p.event(0x80,55,64);p.event(0x80,64,64);}},120);
+   const auto b=bands(c.audio);
+   // Energy once the keys are up: the room, not the strings.
+   const std::vector<float> tail(c.audio.begin()+long(c.audio.size()*3/5),c.audio.end());
+   return std::array<double,5>{b.side/b.total,b.mid/b.total,energy(tail),double(c.peak),b.total};
+  };
+  const auto near=field(1),far=field(100);
+  assert(far[0]>near[0]);
+  assert(far[1]>.25);            // still mono-compatible
+  assert(far[2]>near[2]*2);      // the room outlasts the strings
+  assert(far[3]<.79);            // never past the ceiling
+  p.setSound(organique::defaultSound);
+  std::cout<<"Depth: side share "<<near[0]<<" -> "<<far[0]<<", room tail "
+           <<10*std::log10(far[2]/near[2])<<" dB louder, peak "<<far[3]<<"\n";
+ }
+
+ // ---- 7. Natural release ------------------------------------------------
+ {
+  // Lifting a key slowly leaves the damper on the string a moment longer.
+  auto decay=[&](int releaseVelocity){
+   p.reset();p.event(0x90,55,80);
+   record(p,[](int){},60);
+   p.event(0x80,55,releaseVelocity);
+   auto c=record(p,[](int){},40);
+   return energy(c.audio);
+  };
+  const auto fast=decay(120),slow=decay(5);
+  assert(slow>fast);
+  std::cout<<"Release velocity: fast "<<fast<<" vs slow "<<slow<<" in the first 200 ms\n";
+ }
+
+ // ---- 8. Silence, ceiling and cost --------------------------------------
+ {
+  p.reset();
+  p.event(0xb0,64,127);
+  for(int n=24;n<88;n++)p.event(0x90,n,110);
+  auto c=record(p,[](int){},600);   // 3.2 s of 64 voices
+  assert(c.finite&&c.peak<=.78001f&&p.lost()==0);
+  const auto started=std::chrono::steady_clock::now();
+  auto load=record(p,[](int){},600);
+  const double seconds=std::chrono::duration<double>(std::chrono::steady_clock::now()-started).count();
+  const double realtime=3.2/seconds;
+  assert(realtime>2.0);   // generous: a phone is several times slower than CI
+  p.panic();
+  // Panic releases the strings in 5 ms rather than cutting them dead; once the
+  // release and the room have run out nothing is left.
+  const auto quiet=record(p,[](int){},160);
+  const std::vector<float> settled(quiet.audio.begin()+long(quiet.audio.size()/2),quiet.audio.end());
+  assert(rms(settled)<1e-5);
+  p.reset();
+  std::cout<<"64 voices: "<<realtime<<"x real time, peak "<<load.peak
+           <<", silence after panic "<<rms(settled)<<"\n";
+ }
+
+ p.setTone(organique::defaultTone);p.setSound(organique::defaultSound);p.reset();
+ std::cout<<"Acoustic realism: continuous velocity, sympathetic strings, felt voicing, "
+            "action noise, organic variation, depth and release dynamics verified.\n";
+}

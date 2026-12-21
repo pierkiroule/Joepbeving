@@ -49,6 +49,8 @@ jobs:
           /tmp/studio-test app/src/main/assets/piano.bin app/src/main/assets/mechanics.bin
           g++ -std=c++17 -O3 tests/mechanics_test.cpp -o /tmp/mechanics-test
           /tmp/mechanics-test app/src/main/assets/piano.bin app/src/main/assets/mechanics.bin
+          g++ -std=c++17 -O3 tests/acoustic_test.cpp -o /tmp/acoustic-test
+          /tmp/acoustic-test app/src/main/assets/piano.bin app/src/main/assets/mechanics.bin
       - name: Compile Android APK
         run: gradle :app:assembleDebug --no-daemon
         env:
