@@ -16,11 +16,25 @@ int main(int argc,char** argv){
  auto run=[&](int blocks){double e=0;for(int k=0;k<blocks;k++){p.render(b.data(),480);for(float x:b){assert(std::isfinite(x));assert(std::abs(x)<=.78001f);e+=x*x;}}return e;};
  for(unsigned rate:{44100u,48000u}){
   p.setRate(rate);assert(run(4)==0);
-  p.event(0x90,60,70);assert(run(30)>0);p.event(0x80,60,45);assert(p.mechanicalEvents()==2);assert(run(20)>0);
-  p.reset();p.event(0xb0,64,127);assert(p.mechanicalEvents()==1);p.event(0xb0,64,127);assert(p.mechanicalEvents()==1);
-  p.event(0x90,48,70);assert(p.mechanicalEvents()==3);run(20);
-  p.event(0x80,48,35);assert(p.mechanicalEvents()==4);assert(p.active()>0);
-  p.event(0xb0,64,0);assert(p.mechanicalEvents()==6);run(50);
+  auto events=[&]{return p.mechanicalEvents();};
+  auto delta=[&](auto action){const auto before=events();action();return events()-before;};
+  // A struck key makes the action speak once; the release adds the key return
+  // and the damper landing.
+  assert(delta([&]{p.event(0x90,60,70);})==1);assert(run(30)>0);
+  assert(delta([&]{p.event(0x80,60,45);})==2);assert(run(20)>0);
+  p.reset();
+  assert(delta([&]{p.event(0xb0,64,127);})==1);
+  assert(delta([&]{p.event(0xb0,64,127);})==0);
+  // With the pedal down the strike also wakes the recorded string tails.
+  assert(delta([&]{p.event(0x90,48,70);})==3);run(20);
+  // Pedal still down: the release is key noise only, the strings keep ringing.
+  assert(delta([&]{p.event(0x80,48,35);})==1);assert(p.active()>0);
+  // Lifting the pedal drops every damper that is off its key: pedal noise plus
+  // the recorded damper landing on the released note.
+  assert(delta([&]{p.event(0xb0,64,0);})==2);run(50);
+  // Half-pedal travel is audible; a tiny wiggle is not.
+  assert(delta([&]{p.event(0xb0,64,20);})==1);run(3);
+  assert(delta([&]{p.event(0xb0,64,23);})==0);
   p.panic();run(80);assert(p.active()==0&&p.mechanicalVoices()==0);
   p.setSound(organique::defaultSound|(2u<<7)|(1u<<16));p.reset();
   assert(run(25)==0);p.event(0x90,48,80);p.event(0x90,60,70);p.event(0x90,67,75);assert(run(200)>0);assert(p.generatedParticles()>0);auto n=p.generatedParticles();
@@ -73,7 +87,7 @@ int main(int argc,char** argv){
  assert(mono>0&&anti<mono*.08);
  std::cout<<"Anti-phase 60 Hz energy reduction "<<10*std::log10(anti/mono)<<" dB\n";
  auto studio=p.studioCopy();assert(studio&&studio->mechanicsCount()==161&&studio->mechanicsReady());
- studio->event(0x90,45,65);studio->render(b.data(),480);studio->event(0x80,45,35);assert(studio->mechanicalEvents()==2);
+ studio->event(0x90,45,65);studio->render(b.data(),480);studio->event(0x80,45,35);assert(studio->mechanicalEvents()==3);
  p.reset();organique::DemoPlayer demo;demo.start(p);for(int i=0;i<2900;i++){demo.render(p,b.data(),480);for(auto x:b)assert(std::isfinite(x)&&std::abs(x)<=.78001f);}assert(p.lost()==0);
  std::cout<<"161 authentic samples, pedal/key events, optional motion and grain, studio bank, silence and stereo peak verified.\n";
 }

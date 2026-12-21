@@ -11,8 +11,10 @@ namespace organique {
 constexpr float pi=3.14159265358979323846f;
 struct Stereo {float l=0,r=0;};
 }
+#include "Voicing.hpp"
 #include "Mechanics.hpp"
 #include "SoundDesign.hpp"
+#include "Resonance.hpp"
 namespace organique {
 struct Zone {int lo=0,hi=0,root=0,layer=0; std::vector<int16_t> pcm;float trim=1;};
 struct Sample {
@@ -27,10 +29,16 @@ struct Sample {
  }
 };
 struct Voice {
- Sample sample;int note=-1,channel=0;bool held=false,releasing=false,alive=false;
+ Sample sample;      // the recorded take nearest to this dynamic
+ Sample partner;     // second string of the choir, slightly off pitch
+ int note=-1,channel=0;bool held=false,releasing=false,alive=false;
  float gain=0,target=0,attack=0,release=0,coef=0,left=1,right=1,width=1,roomSend=1;
  int velocity=0;uint64_t began=0;
- Stereo pole1{},pole2{};
+ Stereo pole1{},pole2{},pole3{};
+ float partnerGain=0,partnerInc=0;
+ double baseStep=1,partnerStep=1;
+ float drift=1,driftTarget=1,partnerDrift=1,partnerDriftTarget=1;
+ bool feltStage=false;float coef3=1;
 };
 // Identical coefficients for both channels; independent states. No oversampling,
 // wave shaping, allocations or latency added by the tonal stage.
@@ -60,6 +68,8 @@ class PianoCore {
  std::array<int,16> pedal{};Mechanics mechanics;uint64_t playedFrames=0;
  unsigned sampleRate=48000;int tuningHz=440;double tuningRatio=1.;
  SoundDesign sound{};uint32_t soundCode=defaultSound;ToneDesign tone{};uint32_t toneCode=defaultTone;
+ float feltOpen=1,feltDarken=0;   // 0..1 voicing, smoothed at note start only
+ Sympathetic sympathetic;bool resActive=false;
  struct Particle {Sample sample;float gain=0,level=0,attack=0,decay=0,pan=0,coef=0;Stereo filtered{};int channel=0;};
  std::array<Particle,8> particles{};
  uint64_t motionAt=0,grainAt=0;unsigned motionIndex=0;
@@ -93,8 +103,12 @@ class PianoCore {
  }
  float cutoff(int note,int velocity,int channel)const{
   const float v=velocity/127.f,fundamental=tuningHz*std::exp2((note-69)/12.f);
-  const float felt=std::exp2((50-tone.felt)/60.f);
-  return std::min(sampleRate*.43f,std::max(fundamental*2.15f,(3100.f+v*3400.f)*felt*(1.f-.23f*soft[channel])));
+  // The felt slider is neutral at 50: below it the bank opens up, above it the
+  // separate felt pole does the darkening, so the two never double-count.
+  // Felted hammers move the whole voice down, not only the extra pole: the
+  // board itself is damped by the felt resting on the strings.
+  return std::min(sampleRate*.45f,std::max(fundamental*1.6f,(1500.f+4600.f*std::pow(v,.75f))*feltOpen
+         *std::exp2(-1.4f*feltDarken)*(1.f-.23f*soft[channel])));
  }
  void startGrain(int vel){
   if(!sound.texture||!sound.textureAmount||playedFrames<grainAt||grain.env>.002f)return;
@@ -135,6 +149,11 @@ class PianoCore {
  static constexpr unsigned roomSize=16384,roomMask=roomSize-1;
  std::array<Stereo,roomSize> room{};unsigned roomCursor=0;std::array<unsigned,7> taps{};
  Stereo roomTone{},roomBass{};float roomCoef=0,roomBassCoef=0,stage=.55f,roomPanic=1,roomPanicDecay=.998f;bool roomMuted=false;
+ // Pre-delay and four discrete early reflections. The room answers after the
+ // direct sound instead of with it: no delayed copy of the dry signal is ever
+ // added, so the bass stays anchored and the mono sum survives.
+ static constexpr unsigned preSize=8192,preMask=preSize-1;
+ std::array<Stereo,preSize> pre{};unsigned preCursor=0,preTap=0;std::array<unsigned,4> earlyTap{};
  static constexpr unsigned look=64;
  std::array<Stereo,look> delay{};unsigned cursor=0;
  float limiter=1,releaseCoef=.999f;uint64_t dropped=0;
@@ -142,10 +161,51 @@ class PianoCore {
  static float smooth(float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);}
  void release(Voice& v,float seconds=.16f){if(v.alive){v.held=false;v.releasing=true;v.release=std::exp(-1.f/(sampleRate*seconds));}}
  float half(int ch)const{return std::clamp((pedal[ch]-22)/41.f,0.f,1.f);}
- void dampVoice(Voice& v){
+ void dampVoice(Voice& v,int releaseVelocity=64){
   if(!v.alive||v.releasing)return;
   mechanics.damp(v.channel,v.note,v.velocity,(playedFrames-v.began)/float(sampleRate),half(v.channel));
-  release(v,.14f+.42f*half(v.channel));
+  // A key lifted slowly lets the damper rest on the string a moment longer.
+  const float rv=std::clamp(releaseVelocity/127.f,0.f,1.f);
+  release(v,(.14f+.42f*half(v.channel))*(1.22f-.36f*rv));
+ }
+ float pedalOpen()const{
+  float p=0;for(int ch=0;ch<16;ch++)p=std::max(p,std::clamp((pedal[ch]-22)/41.f,0.f,1.f));
+  return p;
+ }
+ Felt feltFor(float velocity)const{return feltResponse(feltAmount(feltDarken,velocity));}
+ float voiceCoef3(int note,int velocity,int channel)const{
+  const Felt f=feltFor(velocity/127.f);
+  return 1-std::exp(-2*pi*std::min(sampleRate*.45f,cutoff(note,velocity,channel)*f.cutoff)/sampleRate);
+ }
+ // Undamped strings that are not being struck: the octave and the twelfth of
+ // every sounding note, lowest first. A played note already rings through its
+ // own recording, so it is never doubled here.
+ void updateResonance(){
+  int notes[Sympathetic::maxLines];unsigned n=0,order=0,sounding[128];
+  for(auto& v:voices)if(v.alive&&v.note>=21&&v.note<=108)sounding[order++]=v.note;
+  std::sort(sounding,sounding+order);
+  auto add=[&](int note){
+   if(n>=Sympathetic::maxLines||note<21||note>104)return;
+   for(unsigned i=0;i<order;i++)if(sounding[i]==note)return;
+   for(unsigned i=0;i<n;i++)if(notes[i]==note)return;
+   notes[n++]=note;
+  };
+  for(unsigned i=0;i<order;i++){add(sounding[i]+12);add(sounding[i]+19);}
+  const float wet=.70f*(.45f+.55f*sound.depth/100.f)*(1.f-.35f*feltDarken);
+  sympathetic.setChord(notes,n,pedalOpen(),wet);
+  resActive=n>0;
+ }
+ // Slow, independent pitch drift of the two strings. It is what stops a held
+ // note from sounding like a loop and what makes the beating evolve.
+ void updateDrift(){
+  for(auto& v:voices){
+   if(!v.alive)continue;
+   if(random()<.35f){v.driftTarget=1.f+(random()-.5f)*.0011f;v.partnerDriftTarget=1.f+(random()-.5f)*.0011f;}
+   v.drift+=(v.driftTarget-v.drift)*.06f;
+   v.partnerDrift+=(v.partnerDriftTarget-v.partnerDrift)*.06f;
+   v.sample.step=v.baseStep*v.drift;
+   if(v.partner.zone)v.partner.step=v.partnerStep*v.partnerDrift;
+  }
  }
  void setup(){
   eq[0].setup(true,false,125,2.7f,.707f,sampleRate);
@@ -153,8 +213,13 @@ class PianoCore {
   eq[2].setup(false,false,1800,-1.05f,.72f,sampleRate);
   eq[3].setup(true,true,4200,-1.2f,.707f,sampleRate);
   const float ms[7]={17,29,43,59,83,121,163};for(unsigned i=0;i<7;i++)taps[i]=std::clamp(unsigned(ms[i]*sampleRate/1000.f),1u,roomMask);
-  roomCoef=1-std::exp(-2*pi*2800.f/sampleRate);roomBassCoef=1-std::exp(-2*pi*145.f/sampleRate);
+  preTap=std::clamp(unsigned(.011f*sampleRate),1u,preMask/2);
+  const float early[4]={.004f,.007f,.012f,.019f};
+  for(unsigned i=0;i<4;i++)earlyTap[i]=std::clamp(preTap+unsigned(early[i]*sampleRate),1u,preMask);
+  roomBassCoef=1-std::exp(-2*pi*145.f/sampleRate);
+  roomCoef=1-std::exp(-2*pi*5600.f/sampleRate);
   releaseCoef=std::exp(-1.f/(sampleRate*.075f));roomPanicDecay=std::exp(-1.f/(sampleRate*.012f));
+  sympathetic.setRate(sampleRate);
  }
 public:
  bool load(const uint8_t* p,size_t bytes){
@@ -192,23 +257,35 @@ public:
  void setTuning(int hz){
   hz=std::clamp(hz,415,455);if(hz==tuningHz)return;
   const double ratio=hz/440.,change=ratio/tuningRatio;
-  for(auto& v:voices)if(v.alive&&v.sample.zone)v.sample.step*=change;
+  for(auto& v:voices)if(v.alive&&v.sample.zone){v.baseStep*=change;v.partnerStep*=change;}
   for(auto& p:particles)if(p.sample.zone)p.sample.step*=change;
-  mechanics.setTuning(ratio);tuningHz=hz;tuningRatio=ratio;
+  mechanics.setTuning(ratio);tuningHz=hz;tuningRatio=ratio;updateResonance();
  }
  int tuning()const{return tuningHz;}
  void setTone(uint32_t code){
   if(code==toneCode)return;tone=ToneDesign::decode(code);toneCode=code;
+  const float slider=tone.felt/100.f;
+  feltOpen=std::exp2(std::clamp(.5f-slider,0.f,1.f)*1.1f);
+  feltDarken=std::clamp((slider-.5f)*2.f,0.f,1.f);
   mechanics.setDesign(tone.mechanicalSpace/100.f,(tone.mechanicalPitch-50)*.08f);
-  for(auto& v:voices)if(v.alive)v.coef=1-std::exp(-2*pi*cutoff(v.note,v.velocity,v.channel)/sampleRate);
+  mechanics.setFelt(feltDarken);
+  sympathetic.setVoicing(feltDarken);
+  for(auto& v:voices)if(v.alive){
+   v.coef=1-std::exp(-2*pi*cutoff(v.note,v.velocity,v.channel)/sampleRate);
+   v.feltStage=feltFor(v.velocity/127.f).cutoff<.98f;
+   v.coef3=voiceCoef3(v.note,v.velocity,v.channel);
+  }
+  updateResonance();
  }
  void setSound(uint32_t code){
   if(code==soundCode)return;
   auto next=SoundDesign::decode(code);
   if(next.motion!=sound.motion||next.motionAmount!=sound.motionAmount){fadeParticles();motionAt=playedFrames;motionIndex=0;}
   if(next.texture!=sound.texture||next.textureAmount==0)grain.decay=.97f;
-  sound=next;soundCode=code;mechanics.setLevel(sound.mechanics/66.f);
+  sound=next;soundCode=code;mechanics.setLevel(sound.mechanics/66.f);updateResonance();
  }
+ unsigned resonanceLines()const{return sympathetic.active();}
+ float resonanceLevel()const{return sympathetic.level();}
  unsigned generatedParticles()const{return particleCount;}
  unsigned generatedGrains()const{return grainCount;}
  bool mechanicsReady()const{return mechanics.ready();}
@@ -223,7 +300,7 @@ public:
   p->voiceLimit=128;p->studio=true;p->mechanics.shareFrom(mechanics);p->setRate(48000);return p;
  }
  void setRate(unsigned rate){sampleRate=std::clamp(rate,8000u,192000u);setup();reset();mechanics.setRate(sampleRate,studio);}
- void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;room.fill({});roomCursor=0;roomTone={};roomBass={};stage=sound.depth/100.f;roomPanic=1;roomMuted=false;for(auto& f:eq)f.clear();}
+ void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;room.fill({});roomCursor=0;roomTone={};roomBass={};pre.fill({});preCursor=0;stage=sound.depth/100.f;roomPanic=1;roomMuted=false;sympathetic.clear();resActive=false;for(auto& f:eq)f.clear();}
  unsigned active()const{unsigned n=0;for(auto& v:voices)if(v.alive)n++;return n;}
  uint64_t lost()const{return dropped;}
  void event(int status,int a,int b){
@@ -233,75 +310,116 @@ public:
     int old=pedal[ch];bool next=b>=64;pedal[ch]=b;mechanics.pedalMove(ch,b);
     if(sustain[ch]&&!next){for(auto& v:voices)if(v.alive&&v.channel==ch&&!v.held)dampVoice(v);}
     else if(!next&&old!=b){for(auto& v:voices)if(v.alive&&v.channel==ch&&v.releasing)v.release=std::exp(-1.f/(sampleRate*(.14f+.42f*half(ch))));}
-    sustain[ch]=next;
+    sustain[ch]=next;updateResonance();
    }
    else if(a==67)soft[ch]=b/127.f;
    else if(a==120||a==123){for(auto& v:voices)if(v.alive&&v.channel==ch)release(v,.008f);sustain[ch]=false;pedal[ch]=0;mechanics.clearChannel(ch);fadeParticles(ch);}
    else if(a==121){sustain[ch]=false;soft[ch]=0;pedal[ch]=0;mechanics.clearChannel(ch);for(auto& v:voices)if(v.alive&&v.channel==ch&&!v.held)release(v,.08f);}
    return;
   }
-  if(command==0x80||(command==0x90&&b==0)){mechanics.noteOff(ch,a,b);for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held){v.held=false;if(!sustain[ch])dampVoice(v);}return;}
+  if(command==0x80||(command==0x90&&b==0)){mechanics.noteOff(ch,a,b);for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held){v.held=false;if(!sustain[ch])dampVoice(v,b);}updateResonance();return;}
   if(command!=0x90||a<21||a>108)return;
-  if(roomMuted){room.fill({});roomTone={};roomBass={};roomMuted=false;roomPanic=1;}
-  // One natural recorded take per note. The original source already
-  // balances the layers; never blend slightly different string phases.
-  float effective=b-18.f*soft[ch];
-  int layer=effective<52?0:effective<86?1:2;
+  if(roomMuted){room.fill({});roomTone={};roomBass={};pre.fill({});roomMuted=false;roomPanic=1;}
+  // The recorded take nearest to this dynamic plays the note. See Voicing.hpp
+  // for why two takes are never summed.
+  const float effective=std::clamp(float(b)-18.f*soft[ch],1.f,127.f);
+  const float vel=effective/127.f;
+  const int layer=primaryLayer(effective);
   const Zone* zone=map[layer][a];if(!zone)return;
-  mechanics.noteOn(ch,a,b);startGrain(b);
+  const Felt felt=feltFor(vel);
+  mechanics.noteOn(ch,a,b,felt.tilt);startGrain(b);
   for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held)release(v,.025f);
   Voice* v=nullptr;for(unsigned i=0;i<voiceLimit;i++)if(!voices[i].alive){v=&voices[i];break;}
   if(!v){for(unsigned i=0;i<voiceLimit;i++)if(voices[i].releasing&&voices[i].gain<.00015f){v=&voices[i];break;}}
   if(!v){++dropped;return;}
-  float vel=b/127.f,depth=sound.depth/100.f;
+  const float depth=sound.depth/100.f;
   // A fixed physical keyboard perspective; no position jumps on held notes.
   const float registerPan=std::clamp((a-64)/43.f,-1.f,1.f);
   const float position=registerPan*(.20f+.42f*depth)*(a<45?.65f:1.f);
   const auto& tuning=keyInfo[layer][a];
   
-  // Noct already supplies a gentle harmonic profile. Apply a restrained
-  // dynamic felt voicing without artificially detuning or stretching it.
-  float hz=cutoff(a,b,ch);
+  // Noct already supplies a gentle harmonic profile, so the engine only adds
+  // the continuous part the recordings cannot carry: velocity dynamics, felt,
+  // and the strike-to-strike variation of a real action.
+  const float hz=cutoff(a,b,ch);
+  const float detune=1.f+(random()-.5f)*.0007f;
+  const float jitter=1.f+(random()-.5f)*.05f;
   *v={};v->note=a;v->channel=ch;v->held=true;v->alive=true;v->velocity=b;v->began=playedFrames;
-  v->sample={zone,double(tuning.offset),double(bankRate)/sampleRate*std::exp2((a-zone->root)/12.0)*tuning.pitch*tuningRatio,tuning.trim};
-  v->target=(studio?.38f:.60f)*std::pow(vel,1.18f)*(1.f-.24f*soft[ch]);
-  v->attack=v->target/(sampleRate*(.0018f+.002f*(1-vel)+.0012f*(tone.felt-50)/100.f));
+  v->baseStep=double(bankRate)/sampleRate*std::exp2((a-zone->root)/12.0)*tuning.pitch*tuningRatio*detune;
+  v->sample={zone,double(tuning.offset)+double(random()*sampleRate*.0006f),v->baseStep,tuning.trim*jitter};
+  v->target=(studio?.38f:.98f)*velocityGain(vel)*felt.level;
+  v->attack=v->target/(sampleRate*(.0018f+.002f*(1-vel))*felt.attack);
   v->coef=1-std::exp(-2*pi*hz/sampleRate);
+  v->feltStage=felt.cutoff<.98f;
+  v->coef3=1-std::exp(-2*pi*std::min(sampleRate*.45f,hz*felt.cutoff)/sampleRate);
   v->left=std::cos((position+1)*pi/4)*1.41421356f;v->right=std::sin((position+1)*pi/4)*1.41421356f;
   v->width=.55f+(.32f+.20f*depth)*smooth((a-33)/36.f);
   // Soft attacks and the resonant bass receive more indirect sound.
   // Bright attacks retain their close perspective and localization.
   v->roomSend=.75f+.40f*(1.f-vel)+.18f*(1.f-smooth((a-40)/40.f));
+  // Second string of the same choir, a little off pitch: this is what makes a
+  // sustained note breathe instead of repeating one recorded phase. Skipped
+  // under voice pressure so polyphony is never traded away.
+  if(a>=28&&a<=96&&active()<voiceLimit*3/4){
+   const float cents=(.55f+1.05f*random())*(random()<.5f?-1.f:1.f);
+   v->partnerStep=v->baseStep*std::exp2(cents/1200.f);
+   v->partner={zone,double(tuning.offset)+double(random()*sampleRate*.002f),v->partnerStep,tuning.trim*.17f};
+   v->partnerInc=1.f/(sampleRate*.035f);
+  }
+  updateResonance();
  }
- void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;roomMuted=true;}
+ void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;roomMuted=true;sympathetic.panic();pre.fill({});resActive=false;}
  void render(float* out,int frames){
+  // One exponential per block, not per sample: the room gets darker as it
+  // grows, which is what separates a small studio from a hall.
+  roomCoef=1-std::exp(-2*pi*std::clamp(5600.f-3600.f*stage,1400.f,5600.f)/sampleRate);
   for(int i=0;i<frames;i++){
    ++playedFrames;Stereo x{},send{};
+   if(!(playedFrames&31u))updateDrift();
    for(unsigned j=0;j<voiceLimit;j++){auto& v=voices[j];if(!v.alive)continue;
     Stereo a=v.sample.next();if(!v.sample.zone){v={};continue;}
+    if(v.partnerGain>.002f&&v.partner.zone){const Stereo b=v.partner.next();a.l+=b.l*v.partnerGain;a.r+=b.r*v.partnerGain;v.partnerGain=std::min(1.f,v.partnerGain+v.partnerInc);}
     if(v.releasing)v.gain*=v.release;else v.gain=std::min(v.target,v.gain+v.attack);
     if(v.releasing&&v.gain<.00008f){v={};continue;}
     v.pole1.l+=v.coef*(a.l-v.pole1.l);v.pole1.r+=v.coef*(a.r-v.pole1.r);
     v.pole2.l+=v.coef*(v.pole1.l-v.pole2.l);v.pole2.r+=v.coef*(v.pole1.r-v.pole2.r);
     float l=.84f*v.pole1.l+.16f*v.pole2.l,r=.84f*v.pole1.r+.16f*v.pole2.r;
+    // Felt is one extra pole, so the rolloff steepens with the voicing
+    // instead of just losing level.
+    if(v.feltStage){v.pole3.l+=v.coef3*(l-v.pole3.l);v.pole3.r+=v.coef3*(r-v.pole3.r);l=v.pole3.l;r=v.pole3.r;}
     float mid=.5f*(l+r),side=.5f*(l-r)*v.width;
     const float left=(mid+side)*v.gain*v.left,right=(mid-side)*v.gain*v.right;
     x.l+=left;x.r+=right;send.l+=left*v.roomSend;send.r+=right*v.roomSend;
    }
+   // Free strings answer the soundboard. Fed by the whole piano, not by one
+   // note, so a chord blooms on the octave and twelfth strings it did not
+   // strike.
+   if(resActive){
+    const Stereo wet=sympathetic.process(x);
+    x.l+=wet.l;x.r+=wet.r;send.l+=wet.l*.8f;send.r+=wet.r*.8f;
+   }
    for(auto& f:eq)x=f.process(x);
-   // MIDI-controlled virtual room. The note position is in the direct
-   // stereo field; a band-limited indirect bus adds depth without delaying it.
-   // No Haas-delayed dry copy: bass stays anchored and mono compatibility is
-   // preserved. The late reflections recirculate weakly, with damped feedback.
+   // MIDI-controlled virtual room: pre-delay, four discrete early reflections,
+   // then a damped recirculating tank. The note position stays in the direct
+   // stereo field and no delayed copy of the dry signal is added, so the bass
+   // stays anchored and mono compatibility is preserved.
    stage+=.001f*(sound.depth/100.f-stage);
-   const auto a=room[(roomCursor-taps[0])&roomMask],b=room[(roomCursor-taps[1])&roomMask],c=room[(roomCursor-taps[2])&roomMask],d=room[(roomCursor-taps[3])&roomMask];
-   const auto e=room[(roomCursor-taps[4])&roomMask],f=room[(roomCursor-taps[5])&roomMask],g=room[(roomCursor-taps[6])&roomMask];
-   roomTone.l+=roomCoef*(send.l+.12f*f.r+.06f*g.l-roomTone.l);
-   roomTone.r+=roomCoef*(send.r+.12f*g.l+.06f*f.r-roomTone.r);
+   pre[preCursor]=send;
+   const Stereo preOut=pre[(preCursor-preTap)&preMask];
+   const Stereo er0=pre[(preCursor-earlyTap[0])&preMask],er1=pre[(preCursor-earlyTap[1])&preMask];
+   const Stereo er2=pre[(preCursor-earlyTap[2])&preMask],er3=pre[(preCursor-earlyTap[3])&preMask];
+   preCursor=(preCursor+1)&preMask;
+   roomTone.l+=roomCoef*(preOut.l-roomTone.l);
+   roomTone.r+=roomCoef*(preOut.r-roomTone.r);
    roomBass.l+=roomBassCoef*(roomTone.l-roomBass.l);roomBass.r+=roomBassCoef*(roomTone.r-roomBass.r);
    room[roomCursor]={roomTone.l-roomBass.l,roomTone.r-roomBass.r};
    if(roomMuted)roomPanic*=roomPanicDecay;
-   const float wet=(.23f+1.38f*stage)*roomPanic;
+   const auto a=room[(roomCursor-taps[0])&roomMask],b=room[(roomCursor-taps[1])&roomMask],c=room[(roomCursor-taps[2])&roomMask],d=room[(roomCursor-taps[3])&roomMask];
+   const auto e=room[(roomCursor-taps[4])&roomMask],f=room[(roomCursor-taps[5])&roomMask],g=room[(roomCursor-taps[6])&roomMask];
+   const float wet=(.20f+1.12f*stage)*roomPanic;
+   const float early=(.09f+.30f*stage)*roomPanic;
+   x.l+=early*(er0.l+er1.r*.72f+er2.l*.52f+er3.r*.38f);
+   x.r+=early*(er0.r+er1.l*.72f+er2.r*.52f+er3.l*.38f);
    x.l+=wet*(.061f*a.l+.032f*b.r+.025f*c.l+.020f*d.r+.019f*e.l+.013f*f.r+.009f*g.l);
    x.r+=wet*(.061f*b.r+.032f*a.l+.025f*d.r+.020f*c.l+.019f*e.r+.013f*g.l+.009f*f.r);
    roomCursor=(roomCursor+1)&roomMask;
