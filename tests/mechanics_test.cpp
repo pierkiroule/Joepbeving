@@ -44,6 +44,34 @@ int main(int argc,char** argv){
  auto high=stereoEnergy(organique::defaultSound|(101u<<25),84);
  assert(far[0]/far[1]>near[0]/near[1]);assert(high[1]/high[0]>far[1]/far[0]);assert(std::abs(far[2]-near[2])>.005);
  p.setSound(organique::defaultSound);p.reset();
+ // Test the actual audio difference of every organic particle, rather than
+ // just a UI toggle. Long held notes must generate detail, then stop.
+ auto phrase=[&](uint32_t sound,uint32_t tone){
+  p.setSound(sound);p.setTone(tone);p.reset();p.event(0x90,60,55);
+  std::vector<float> out;for(int j=0;j<240;j++){p.render(b.data(),480);out.insert(out.end(),b.begin(),b.end());}
+  auto grains=p.generatedGrains();p.event(0x80,60,64);
+  for(int j=0;j<100;j++){p.render(b.data(),480);out.insert(out.end(),b.begin(),b.end());}
+  assert(p.generatedGrains()==grains);
+  return out;
+ };
+ const auto base=phrase(organique::defaultSound,organique::defaultTone);
+ auto rmsdiff=[&](const std::vector<float>& x,const std::vector<float>& y){double sum=0;assert(x.size()==y.size());for(size_t i=0;i<x.size();i++){double d=x[i]-y[i];sum+=d*d;}return std::sqrt(sum/x.size());};
+ for(unsigned mode=1;mode<=3;mode++){
+  auto other=phrase((organique::defaultSound&~(127u<<18))|(70u<<18)|(mode<<16),organique::defaultTone);
+  const auto delta=rmsdiff(base,other);assert(delta>.0015);std::cout<<"Grain "<<mode<<" RMS difference "<<20*std::log10(delta)<<" dBFS\n";
+ }
+ auto felt=phrase(organique::defaultSound,(organique::defaultTone&~127u)|100u);
+ assert(rmsdiff(base,felt)>.0005);
+ auto mechanical=phrase(organique::defaultSound,(organique::defaultTone&~((127u<<7)|(127u<<14)))|(100u<<14));
+ assert(rmsdiff(base,mechanical)>.00005);
+ p.setTone(organique::defaultTone);p.setSound(organique::defaultSound);p.reset();
+ // Correlation control and bass anchoring: strongly anti-phase bass is
+ // suppressed, while an in-phase bass remains usable in mono.
+ organique::StudioMix monoMix,antiMix;monoMix.set({});antiMix.set({});double mono=0,anti=0;
+ for(unsigned i=0;i<96000;i++){float x=.15f*std::sin(2*organique::pi*60*i/48000);
+  auto m=monoMix.process({x,x}),a=antiMix.process({x,-x});if(i>=48000){mono+=m.l*m.l+m.r*m.r;anti+=a.l*a.l+a.r*a.r;}}
+ assert(mono>0&&anti<mono*.08);
+ std::cout<<"Anti-phase 60 Hz energy reduction "<<10*std::log10(anti/mono)<<" dB\n";
  auto studio=p.studioCopy();assert(studio&&studio->mechanicsCount()==161&&studio->mechanicsReady());
  studio->event(0x90,45,65);studio->render(b.data(),480);studio->event(0x80,45,35);assert(studio->mechanicalEvents()==2);
  p.reset();organique::DemoPlayer demo;demo.start(p);for(int i=0;i<2900;i++){demo.render(p,b.data(),480);for(auto x:b)assert(std::isfinite(x)&&std::abs(x)<=.78001f);}assert(p.lost()==0);

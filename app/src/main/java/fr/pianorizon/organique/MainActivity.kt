@@ -45,6 +45,8 @@ class MainActivity : Activity() {
     private var tuningHz=432
     private var takeTuningHz=432
     private var sound=SoundSettings.DEFAULT
+    private var tone=SoundSettings.DEFAULT_TONE
+    private var takeTone=SoundSettings.DEFAULT_TONE
     private var takeSound=SoundSettings.DEFAULT
     private val recorder=TakeRecorder()
     private var device: MidiDevice? = null
@@ -94,6 +96,7 @@ class MainActivity : Activity() {
         midi = getSystemService(Context.MIDI_SERVICE) as? MidiManager
         volumeControlStream = AudioManager.STREAM_MUSIC
         sound=SoundSettings.read(this)
+        tone=SoundSettings.readTone(this)
         tuningHz=TuningSettings.read(this)
         createUi()
         Thread {
@@ -101,7 +104,7 @@ class MainActivity : Activity() {
             ui.post {
                 if (isFinishing || isDestroyed) return@post
                 loaded = ok; busy = false
-                if(ok){Native.setSound(sound);Native.setTuning(tuningHz)}
+                if(ok){Native.setSound(sound);Native.setTuning(tuningHz);Native.setTone(tone)}
                 status.text = if (ok) "Écoute O•° ou branche ton piano en USB." else "La banque piano est introuvable ou invalide."
                 updateButtons()
                 if (started && ok && usbMidi() != null) connectMidi()
@@ -141,8 +144,8 @@ class MainActivity : Activity() {
         studio = button("Mon Studio") { openStudio(null) }; add(studio,10)
         listen = button("Écouter la démo") { preview() }; add(listen,10)
         palette=button("Matière & mouvement") {
-            SoundSettings.open(this,sound) { value ->
-                sound=value;SoundSettings.save(this,value);Native.setSound(value)
+            SoundSettings.open(this,sound,tone) { value,newTone ->
+                sound=value;tone=newTone;SoundSettings.save(this,value);SoundSettings.saveTone(this,tone);Native.setSound(value);Native.setTone(tone)
             }
         };add(palette,10)
         tune=button("Diapason · La $tuningHz Hz"){
@@ -270,13 +273,13 @@ class MainActivity : Activity() {
     }
     private fun startRecording(){
         if(!receiving||!loaded||busy)return
-        cancelPreview();takeSound=sound;takeTuningHz=tuningHz;recorder.start();status.text="Enregistrement MIDI · Joue librement.";updateButtons()
+        cancelPreview();takeSound=sound;takeTuningHz=tuningHz;takeTone=tone;recorder.start();status.text="Enregistrement MIDI · Joue librement.";updateButtons()
     }
     private fun finishRecording(open:Boolean){
         if(!recorder.isRunning())return
         val t=recorder.stop()
         if(t!=null){
-            try{t.sound=takeSound;t.tuningHz=takeTuningHz;TakeStore.save(this,t);status.text="Prise enregistrée.";if(open)openStudio(t.id)}
+            try{t.sound=takeSound;t.tuningHz=takeTuningHz;t.tone=takeTone;TakeStore.save(this,t);status.text="Prise enregistrée.";if(open)openStudio(t.id)}
             catch(e:Exception){status.text="Impossible de sauvegarder la prise : ${e.message}"}
         }else status.text="Aucune note enregistrée."
         updateButtons()

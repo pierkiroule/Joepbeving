@@ -53,15 +53,15 @@ class Mechanics {
  std::array<int,16> pedal{};
  std::array<unsigned,2> pedalVariant{};
  uint64_t frame=0;unsigned rate=48000;
- float scale=1,level=1,targetLevel=1,hp=0;double tuningRatio=1.;Stereo infra{};uint64_t triggered=0;
+ float scale=1,level=1,targetLevel=1,hp=0;double tuningRatio=1.,noisePitch=1.;float spread=.5f,spreadTarget=.5f;Stereo infra{};uint64_t triggered=0;
  static float coeff(float hz,unsigned sr){return 1-std::exp(-2*3.14159265358979323846f*hz/sr);}
  void fire(const MechanicalSample* s,int ch,int kind,int note,float gain,float skip=0,float attack=.003f,float cutoff=5500){
   if(!s||s->pcm.size()<4||gain<.00005f)return;
   Aux* a=nullptr;for(auto& x:voices)if(!x.s){a=&x;break;}if(!a)return; // auxiliary sounds are never allowed to steal notes
   double pos=skip*bank->rate;if(pos>=s->pcm.size()/2-1)return;
-  const double pitch=(kind==1||kind==2)?std::exp2((note-int(s->key))/12.0)*tuningRatio:1.;
+  const double pitch=(kind==1||kind==2)?std::exp2((note-int(s->key))/12.0)*tuningRatio:noisePitch;
   a->s=s;a->pos=pos;a->step=double(bank->rate)/rate*pitch;a->gain=gain*scale;a->ramp=0;a->rampStep=1.f/std::max(1.f,attack*rate);
-  a->fade=1;a->cut=coeff(cutoff,rate);a->ch=ch;a->kind=kind;a->state={};a->pan=kind>=3?-.05f:std::clamp((note-64)/44.f,-1.f,1.f)*.12f;triggered++;
+  a->fade=1;a->cut=coeff(cutoff,rate);a->ch=ch;a->kind=kind;a->state={};a->pan=kind>=3?-.07f:std::clamp((note-64)/44.f,-1.f,1.f)*.35f;triggered++;
  }
  void fadeKind(int ch,int kind,float seconds){for(auto& a:voices)if(a.s&&a.ch==ch&&a.kind==kind)a.fade=std::min(a.fade,std::exp(-1.f/(rate*seconds)));}
 public:
@@ -77,8 +77,12 @@ public:
   for(auto& a:voices)if(a.s&&(a.kind==1||a.kind==2))a.step*=change;
   tuningRatio=ratio;
  }
+ void setDesign(float space,float pitch){spreadTarget=std::clamp(space,0.f,1.f);
+  const double next=std::exp2(pitch/12.),change=next/noisePitch;
+  for(auto& a:voices)if(a.s&&(a.kind==0||a.kind>=3))a.step*=change;noisePitch=next;
+ }
  void setLevel(float v){targetLevel=std::clamp(v,0.f,1.8f);}
- void reset(){for(auto& v:voices)v={};for(auto& ch:held)ch.fill({});pedal.fill(0);pedalVariant.fill(0);frame=0;infra={};level=targetLevel;triggered=0;}
+ void reset(){for(auto& v:voices)v={};for(auto& ch:held)ch.fill({});pedal.fill(0);pedalVariant.fill(0);frame=0;infra={};level=targetLevel;spread=spreadTarget;triggered=0;}
  void panic(){for(auto& a:voices)if(a.s)a.fade=std::exp(-1.f/(rate*.006f));for(auto& ch:held)ch.fill({});pedal.fill(0);}
  void clearChannel(int ch){for(auto& a:voices)if(a.s&&a.ch==ch)a.fade=std::exp(-1.f/(rate*.008f));held[ch].fill({});pedal[ch]=0;}
  void noteOn(int ch,int note,int vel){
@@ -96,8 +100,8 @@ public:
   const float age=(frame-k.at)/float(rate),v=k.velocity/127.f,rv=releaseVelocity/127.f;
   // Actual hammer/key return, independent of whether the strings are
   // still ringing under sustain. The sample is not pitch shifted.
-  const float gain=(.024f+.031f*std::sqrt(v))*(.82f+.18f*rv)*std::exp(-.10f*std::min(age,8.f));
-  fire(bank->keys[0][note],ch,0,note,gain,0,.0015f,4600+2100*v);
+  const float gain=(.018f+.035f*std::sqrt(v))*(.82f+.18f*rv)*std::exp(-.10f*std::min(age,8.f));
+  fire(bank->keys[0][note],ch,0,note,gain,0,.0035f,3700+2000*v);
  }
  void damp(int ch,int note,int vel,float age,float half){
   if(!bank||note<21||note>88)return;
@@ -112,14 +116,14 @@ public:
   if(!bank)return;const int old=pedal[ch];pedal[ch]=value;
   if(old<64&&value>=64){
    fadeKind(ch,4,.015f);const auto i=pedalVariant[0]++%2;
-   fire(bank->pedals[0][i],ch,3,45,.027f,0,.004f,2300);
+   fire(bank->pedals[0][i],ch,3,45,.024f,0,.005f,2200);
   }else if(old>=64&&value<64){
    fadeKind(ch,2,.10f);fadeKind(ch,3,.055f);const auto i=pedalVariant[1]++%2;
-   fire(bank->pedals[1][i],ch,4,45,.032f,0,.003f,3000);
+   fire(bank->pedals[1][i],ch,4,45,.027f,0,.004f,2800);
   }
  }
  Stereo next(){
-  ++frame;Stereo sum{};if(!bank)return sum;
+  ++frame;Stereo sum{};if(!bank)return sum;spread+=.002f*(spreadTarget-spread);
   for(auto& a:voices){
    if(!a.s)continue;const auto& pcm=a.s->pcm;const size_t n=pcm.size()/2,i=size_t(a.pos);
    if(i+1>=n||a.gain<.000015f){a={};continue;}
@@ -129,8 +133,8 @@ public:
    Stereo v{(pcm[2*i]+(pcm[2*i+2]-pcm[2*i])*f)*g,(pcm[2*i+1]+(pcm[2*i+3]-pcm[2*i+1])*f)*g};
    a.pos+=a.step;
    a.state.l+=a.cut*(v.l-a.state.l);a.state.r+=a.cut*(v.r-a.state.r);
-   const float mid=.5f*(a.state.l+a.state.r),side=.5f*(a.state.l-a.state.r)*(a.kind==0?.64f:.90f);
-   sum.l+=(mid+side)*(1-a.pan);sum.r+=(mid-side)*(1+a.pan);
+   const float mid=.5f*(a.state.l+a.state.r),side=.5f*(a.state.l-a.state.r)*(.95f*spread);
+   sum.l+=(mid+side)*(1-a.pan*spread);sum.r+=(mid-side)*(1+a.pan*spread);
   }
   // Preserve foreground detail; remove only excess infra-low motion.
   // Gentle bound on mechanical bus prevents a dense chord's releases

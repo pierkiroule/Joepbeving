@@ -11,7 +11,7 @@ struct StudioTag {int64_t us;int code;}; // -1 = global; otherwise smooth ±3 s.
 struct StudioResult {bool ok=false;double lufs=-100,peak=-100,gain=0,seconds=0,lost=0;};
 inline float dbGain(float db){return std::pow(10.f,db/20.f);}
 inline double dbLevel(double x){return 20*std::log10(std::max(x,1e-12));}
-struct Intention {float bass=0,body=0,pres=0,air=0,room=.14f,width=1,trim=0;};
+struct Intention {float bass=.45f,body=-.45f,pres=-.20f,air=.25f,room=.10f,width=1,trim=0;};
 inline Intention intention(const std::vector<StudioTag>& tags,double time){
  Intention p;
  for(const auto& t:tags){
@@ -32,7 +32,7 @@ inline Intention intention(const std::vector<StudioTag>& tags,double time){
  }
  p.bass=std::clamp(p.bass,-4.f,5.f);p.body=std::clamp(p.body,-4.f,4.f);
  p.pres=std::clamp(p.pres,-5.f,4.f);p.air=std::clamp(p.air,-6.f,3.f);
- p.room=std::clamp(p.room,.015f,.33f);p.width=std::clamp(p.width,.65f,1.16f);
+ p.room=std::clamp(p.room,.015f,.26f);p.width=std::clamp(p.width,.65f,1.10f);
  p.trim=std::clamp(p.trim,-7.f,0.f);return p;
 }
 struct Lowpass{
@@ -61,19 +61,41 @@ public:
   return {.5f*(y[0]+y[2]),.5f*(y[1]+y[3])};
  }
 };
-class StudioMix {
- Lowpass hp{24},low{150},body{520},presence{2300};StudioRoom room;
- float gains[4]={1,1,1,1},targets[4]={1,1,1,1},wet=.14f,wetTarget=.14f,width=1,widthTarget=1,trim=1,trimTarget=1,env=0;
-public:
- void set(const Intention& p){targets[0]=dbGain(p.bass);targets[1]=dbGain(p.body);targets[2]=dbGain(p.pres);targets[3]=dbGain(p.air);wetTarget=p.room;widthTarget=p.width;trimTarget=dbGain(p.trim);}
+// Stereo minimum-phase EQ: identical coefficients in both channels,
+// smoothly interpolated, with no reset of the delay states at tag boundaries.
+struct SmoothEQ {
+ StereoEQ current,target;float last=1000.f;
+ void set(bool shelf,bool high,float hz,float db,float q){
+  if(std::abs(db-last)<.015f)return;last=db;target.setup(shelf,high,hz,db,q,studioRate);
+ }
  Stereo process(Stereo x){
-  constexpr float k=.001f;for(int i=0;i<4;i++)gains[i]+=k*(targets[i]-gains[i]);wet+=k*(wetTarget-wet);width+=k*(widthTarget-width);trim+=k*(trimTarget-trim);
-  auto dc=hp.process(x);x={x.l-dc.l,x.r-dc.r};
-  auto a=low.process(x),b=body.process(x),c=presence.process(x);
-  x={gains[0]*a.l+gains[1]*(b.l-a.l)+gains[2]*(c.l-b.l)+gains[3]*(x.l-c.l),
-     gains[0]*a.r+gains[1]*(b.r-a.r)+gains[2]*(c.r-b.r)+gains[3]*(x.r-c.r)};
+  constexpr float k=.001f;
+  current.b0+=k*(target.b0-current.b0);current.b1+=k*(target.b1-current.b1);current.b2+=k*(target.b2-current.b2);
+  current.a1+=k*(target.a1-current.a1);current.a2+=k*(target.a2-current.a2);return current.process(x);
+ }
+};
+class StudioMix {
+ Lowpass hp{24};StudioRoom room;std::array<SmoothEQ,4> eq{};
+ float wet=.10f,wetTarget=.10f,width=1,widthTarget=1,trim=1,trimTarget=1,env=0;
+ float sideBass=0,sideEnergy=0,midEnergy=0,sideGuard=1;
+public:
+ void set(const Intention& p){
+  eq[0].set(true,false,125,p.bass,.707f);eq[1].set(false,false,350,p.body,.8f);
+  eq[2].set(false,false,2200,p.pres,.85f);eq[3].set(true,true,5200,p.air,.707f);
+  wetTarget=p.room;widthTarget=p.width;trimTarget=dbGain(p.trim);
+ }
+ Stereo process(Stereo x){
+  constexpr float k=.001f;wet+=k*(wetTarget-wet);width+=k*(widthTarget-width);trim+=k*(trimTarget-trim);
+  auto dc=hp.process(x);x={x.l-dc.l,x.r-dc.r};for(auto& f:eq)x=f.process(x);
   auto r=room.process(x);x.l+=wet*r.l;x.r+=wet*r.r;
-  float mid=.5f*(x.l+x.r),side=.5f*(x.l-x.r)*width;x={(mid+side)*trim,(mid-side)*trim};
+  float mid=.5f*(x.l+x.r),side=.5f*(x.l-x.r);
+  // Anchor the bass without filtering the mid channel. Suppress excessive
+  // out-of-phase side energy gently; preserve the recorded stereo image.
+  sideBass+=.0194f*(side-sideBass);side=(side-.86f*sideBass)*width;
+  midEnergy+=.00045f*(mid*mid-midEnergy);sideEnergy+=.00045f*(side*side-sideEnergy);
+  const float target=sideEnergy>midEnergy*.95f+1e-8f?std::sqrt((midEnergy*.95f+1e-8f)/sideEnergy):1.f;
+  sideGuard+=(target-sideGuard)*(target<sideGuard?.002f:.00045f);
+  side*=sideGuard;x={(mid+side)*trim,(mid-side)*trim};
   // Gentle stereo-linked compression only on strong transients. No hard clip.
   float peak=std::max(std::abs(x.l),std::abs(x.r));env+=(peak-env)*(peak>env?.015f:.0002f);
   float over=std::max(0.f,float(dbLevel(env))+13.f),g=dbGain(-over*.22f);
@@ -126,14 +148,14 @@ inline void u32out(std::ostream& f,uint32_t v){for(int i=0;i<4;i++)f.put(char(v>
 inline void wavHeader(std::ostream& f,uint32_t frames,int bits){
  uint32_t size=frames*2*(bits/8);f.write("RIFF",4);u32out(f,36+size);f.write("WAVEfmt ",8);u32out(f,16);u16out(f,1);u16out(f,2);u32out(f,studioRate);u32out(f,studioRate*2*(bits/8));u16out(f,2*(bits/8));u16out(f,bits);f.write("data",4);u32out(f,size);
 }
-inline StudioResult produce(const PianoCore& source,const std::vector<StudioEvent>& events,int64_t duration,const std::vector<StudioTag>& tags,const std::string& base,uint32_t sound=defaultSound,int tuningHz=440){
+inline StudioResult produce(const PianoCore& source,const std::vector<StudioEvent>& events,int64_t duration,const std::vector<StudioTag>& tags,const std::string& base,uint32_t sound=defaultSound,int tuningHz=440,uint32_t tone=defaultTone){
  StudioResult result;
  if(events.empty()||events.size()>150000||duration<100000||duration>900000000||tags.size()>128||!source.ready())return result;
  bool hasNote=false;int64_t last=-1;
  for(const auto& e:events){if(e.us<last||e.us<0||e.us>duration||e.status<0x80||e.status>0xbf||e.a<0||e.a>127||e.b<0||e.b>127)return result;last=e.us;if((e.status&0xf0)==0x90&&e.b>0&&e.a>=21&&e.a<=108)hasNote=true;}
  if(!hasNote)return result;
  for(const auto& t:tags)if(t.us< -1||t.us>duration||t.code<0||t.code>9)return result;
- auto p=source.studioCopy();if(!p)return result;p->setSound(sound);p->setTuning(tuningHz);p->reset();
+ auto p=source.studioCopy();if(!p)return result;p->setSound(sound);p->setTuning(tuningHz);p->setTone(tone);p->reset();
  const int64_t end=(duration*studioRate)/1000000,frames=end+studioRate*4;
  std::ofstream raw(base+".f32",std::ios::binary|std::ios::trunc);if(!raw)return result;
  StudioMix mix;Loudness meter;Peak4x peak;

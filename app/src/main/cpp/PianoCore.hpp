@@ -59,7 +59,7 @@ class PianoCore {
  std::array<bool,16> sustain{};std::array<float,16> soft{};
  std::array<int,16> pedal{};Mechanics mechanics;uint64_t playedFrames=0;
  unsigned sampleRate=48000;int tuningHz=440;double tuningRatio=1.;
- SoundDesign sound{};uint32_t soundCode=defaultSound;
+ SoundDesign sound{};uint32_t soundCode=defaultSound;ToneDesign tone{};uint32_t toneCode=defaultTone;
  struct Particle {Sample sample;float gain=0,level=0,attack=0,decay=0,pan=0,coef=0;Stereo filtered{};int channel=0;};
  std::array<Particle,8> particles{};
  uint64_t motionAt=0,grainAt=0;unsigned motionIndex=0;
@@ -91,16 +91,27 @@ class PianoCore {
   part->decay=std::exp(-1.f/(sampleRate*(sound.motion==1?.48f:.28f)));
   part->pan=std::clamp((note-64)/44.f,-.75f,.75f)*.38f;part->coef=1-std::exp(-2*pi*4100/sampleRate);particleCount++;
  }
+ float cutoff(int note,int velocity,int channel)const{
+  const float v=velocity/127.f,fundamental=tuningHz*std::exp2((note-69)/12.f);
+  const float felt=std::exp2((50-tone.felt)/60.f);
+  return std::min(sampleRate*.43f,std::max(fundamental*2.15f,(3100.f+v*3400.f)*felt*(1.f-.23f*soft[channel])));
+ }
  void startGrain(int vel){
   if(!sound.texture||!sound.textureAmount||playedFrames<grainAt||grain.env>.002f)return;
-  grainAt=playedFrames+uint64_t(sampleRate*(.38f+random()*.72f));
-  if(random()>.24f+.46f*sound.textureAmount/100.f)return;
-  grain={};grain.mode=sound.texture;grain.env=1;grain.pan=(random()-.5f)*.60f;
-  grain.amp=(studio?.38f:.60f)*(.016f+.007f*vel/127.f)*sound.textureAmount/100.f;
-  grain.decay=std::exp(-1.f/(sampleRate*(grain.mode==1?.010f:.028f)));grainCount++;
+  const float amount=sound.textureAmount/100.f;
+  grainAt=playedFrames+uint64_t(sampleRate*(.30f+random()*.55f)*(1.25f-.55f*amount));
+  if(grainCount&&random()>.38f+.52f*amount)return;
+  grain={};grain.mode=sound.texture;grain.env=1;grain.pan=(random()-.5f)*.74f;
+  grain.amp=(studio?.38f:.60f)*(.025f+.105f*amount)*std::sqrt(amount)*(.72f+.28f*vel/127.f)*(grain.mode==1?2.3f:grain.mode==2?3.5f:2.8f);
+  const float tau=grain.mode==1?.013f:grain.mode==2?.032f:.055f;
+  grain.decay=std::exp(-1.f/(sampleRate*tau));grainCount++;
  }
  Stereo soundNext(){
   generateMotion();Stereo sum{};
+  if(sound.texture&&sound.textureAmount&&playedFrames>=grainAt&&grain.env<=.002f){
+   int v=0;for(auto& x:voices)if(x.alive&&x.held)v=std::max(v,x.velocity);
+   if(v)startGrain(v);else grainAt=playedFrames+sampleRate/10;
+  }
   for(auto& p:particles)if(p.sample.zone){
    auto v=p.sample.next();p.gain=std::min(p.level,p.gain+p.attack);p.level*=p.decay;
    if(p.level<.000015f){p={};continue;}
@@ -110,9 +121,12 @@ class PianoCore {
   if(grain.env>.001f){
    // Sparse procedurally generated grain, no constant hiss, no hard impulses.
    float x=2*random()-1;grain.low+=.045f*(x-grain.low);
-   grain.high+=(grain.mode==1?.42f:.20f)*(x-grain.high);
-   float attack=std::min(1.f,++grain.age/(sampleRate*.0025f));
-   float g=(grain.high-grain.low)*grain.env*attack*grain.amp;grain.env*=grain.decay;
+   grain.high+=(grain.mode==1?.47f:grain.mode==2?.19f:.30f)*(x-grain.high);
+   float attack=std::min(1.f,++grain.age/(sampleRate*(grain.mode==1?.0015f:.003f)));
+   const float ms=1000.f*grain.age/sampleRate;
+   // Small clustered crackles: distinct vinyl tick, woody snap or ember.
+   const float cluster=grain.mode==1?1.f:grain.mode==2?(.55f+.45f*std::exp(-std::pow((ms-17.f)/5.f,2.f))):(.30f+.70f*std::pow(.5f+.5f*std::cos(ms*.47f),3.f));
+   float g=(grain.high-grain.low)*grain.env*attack*cluster*grain.amp;grain.env*=grain.decay;
    sum.l+=g*(1-grain.pan);sum.r+=g*(1+grain.pan);
   }
   return sum;
@@ -183,6 +197,11 @@ public:
   mechanics.setTuning(ratio);tuningHz=hz;tuningRatio=ratio;
  }
  int tuning()const{return tuningHz;}
+ void setTone(uint32_t code){
+  if(code==toneCode)return;tone=ToneDesign::decode(code);toneCode=code;
+  mechanics.setDesign(tone.mechanicalSpace/100.f,(tone.mechanicalPitch-50)*.08f);
+  for(auto& v:voices)if(v.alive)v.coef=1-std::exp(-2*pi*cutoff(v.note,v.velocity,v.channel)/sampleRate);
+ }
  void setSound(uint32_t code){
   if(code==soundCode)return;
   auto next=SoundDesign::decode(code);
@@ -239,14 +258,14 @@ public:
   const float registerPan=std::clamp((a-64)/43.f,-1.f,1.f);
   const float position=registerPan*(.20f+.42f*depth)*(a<45?.65f:1.f);
   const auto& tuning=keyInfo[layer][a];
-  float fundamental=tuningHz*std::exp2((a-69)/12.f);
+  
   // Noct already supplies a gentle harmonic profile. Apply a restrained
   // dynamic felt voicing without artificially detuning or stretching it.
-  float hz=std::max(fundamental*2.15f,(3100.f+vel*3400.f)*(1.f-.23f*soft[ch]));
+  float hz=cutoff(a,b,ch);
   *v={};v->note=a;v->channel=ch;v->held=true;v->alive=true;v->velocity=b;v->began=playedFrames;
   v->sample={zone,double(tuning.offset),double(bankRate)/sampleRate*std::exp2((a-zone->root)/12.0)*tuning.pitch*tuningRatio,tuning.trim};
   v->target=(studio?.38f:.60f)*std::pow(vel,1.18f)*(1.f-.24f*soft[ch]);
-  v->attack=v->target/(sampleRate*(.0018f+.002f*(1-vel)));
+  v->attack=v->target/(sampleRate*(.0018f+.002f*(1-vel)+.0012f*(tone.felt-50)/100.f));
   v->coef=1-std::exp(-2*pi*hz/sampleRate);
   v->left=std::cos((position+1)*pi/4)*1.41421356f;v->right=std::sin((position+1)*pi/4)*1.41421356f;
   v->width=.55f+(.32f+.20f*depth)*smooth((a-33)/36.f);

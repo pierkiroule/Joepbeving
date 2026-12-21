@@ -13,27 +13,36 @@ import android.view.View
 
 object SoundSettings {
     const val DEFAULT=6571586
+    const val DEFAULT_TONE=825650
     fun sanitize(x:Int):Int = (x and 127).coerceIn(0,100) or
         (((x ushr 7) and 3).coerceAtMost(2) shl 7) or
         (((x ushr 9) and 127).coerceAtMost(100) shl 9) or
-        (((x ushr 16) and 3).coerceAtMost(2) shl 16) or
+        (((x ushr 16) and 3) shl 16) or
         (((x ushr 18) and 127).coerceAtMost(100) shl 18) or
         (((x ushr 25) and 127).coerceAtMost(101) shl 25)
     fun read(c:Context)=sanitize(c.getSharedPreferences("sound",Context.MODE_PRIVATE).getInt("palette",DEFAULT))
     fun save(c:Context,code:Int){c.getSharedPreferences("sound",Context.MODE_PRIVATE).edit().putInt("palette",sanitize(code)).apply()}
-    fun open(a:Activity,initial:Int,onClose:()->Unit={},change:(Int)->Unit){
+    fun sanitizeTone(x:Int)= (x and 127).coerceAtMost(100) or (((x ushr 7) and 127).coerceAtMost(100) shl 7) or (((x ushr 14) and 127).coerceAtMost(100) shl 14)
+    fun readTone(c:Context)=sanitizeTone(c.getSharedPreferences("sound",Context.MODE_PRIVATE).getInt("tone",DEFAULT_TONE))
+    fun saveTone(c:Context,code:Int){c.getSharedPreferences("sound",Context.MODE_PRIVATE).edit().putInt("tone",sanitizeTone(code)).apply()}
+    fun open(a:Activity,initial:Int,initialTone:Int,onClose:()->Unit={},change:(Int,Int)->Unit){
         var value=sanitize(initial)
+        var tone=sanitizeTone(initialTone)
         val density=a.resources.displayMetrics.density
         val body=LinearLayout(a).apply { orientation=LinearLayout.VERTICAL;setPadding((20*density).toInt(),(8*density).toInt(),(20*density).toInt(),(12*density).toInt()) }
-        fun set(bit:Int,mask:Int,v:Int){value=(value and (mask shl bit).inv()) or (v shl bit);change(value)}
-        fun slider(title:String,bit:Int,depth:Boolean=false){
+        fun set(bit:Int,mask:Int,v:Int,isTone:Boolean=false){
+            if(isTone)tone=(tone and (mask shl bit).inv()) or (v shl bit)
+            else value=(value and (mask shl bit).inv()) or (v shl bit)
+            change(value,tone)
+        }
+        fun slider(title:String,bit:Int,depth:Boolean=false,isTone:Boolean=false,pitch:Boolean=false){
             val caption=TextView(a).apply{textSize=16f}
-            val raw=(value ushr bit) and 127
+            val raw=((if(isTone)tone else value) ushr bit) and 127
             val bar=SeekBar(a).apply{max=100;progress=if(depth){if(raw==0)55 else raw-1}else raw}
-            fun captionText(v:Int){caption.text="$title · $v %"}
+            fun captionText(v:Int){caption.text=if(pitch)String.format(java.util.Locale.FRANCE,"%s · %+.1f demi-tons",title,(v-50)*.08f) else "$title · $v %"}
             captionText(bar.progress)
             bar.setOnSeekBarChangeListener(object:SeekBar.OnSeekBarChangeListener{
-                override fun onProgressChanged(s:SeekBar?,p:Int,user:Boolean){captionText(p);if(user)set(bit,127,if(depth)p+1 else p)}
+                override fun onProgressChanged(s:SeekBar?,p:Int,user:Boolean){captionText(p);if(user)set(bit,127,if(depth)p+1 else p,isTone)}
                 override fun onStartTrackingTouch(s:SeekBar?){}
                 override fun onStopTrackingTouch(s:SeekBar?){}
             })
@@ -47,16 +56,21 @@ object SoundSettings {
             group.setOnCheckedChangeListener{_,id->val i=ids.indexOf(id);if(i>=0)set(bit,3,i)}
             body.addView(group)
         }
-        slider("Mécanique réelle",0)
+        slider("Feutré",0,isTone=true)
         slider("Espace & profondeur",25,true)
-        choice("Mouvement harmonique",7,listOf("Aucun","Particules · reflets d’octave","Arpège vivant · touches maintenues"))
-        slider("Intensité du mouvement",9)
-        choice("Grain organique (synthétisé)",16,listOf("Aucun","Vinyle doux","Brindilles"))
-        slider("Intensité du grain",18)
+        body.addView(TextView(a).apply{text="Mécanique";textSize=18f;setPadding(0,(16*density).toInt(),0,0)})
+        slider("Présence des gestes",0)
+        slider("Distribution stéréo",7,isTone=true)
+        slider("Hauteur des bruits",14,isTone=true,pitch=true)
+        body.addView(TextView(a).apply{text="Effets de particules";textSize=18f;setPadding(0,(16*density).toInt(),0,0)})
+        choice("Particules harmoniques",7,listOf("Aucune","Reflets d’octave","Arpège vivant · touches maintenues"))
+        slider("Intensité harmonique",9)
+        choice("Grains organiques (synthétisés)",16,listOf("Aucun","Vinyle doux","Brindilles","Braises"))
+        slider("Présence du grain",18)
         val scroll=ScrollView(a).apply{addView(body)}
         AlertDialog.Builder(a).setTitle("Matière & mouvement").setView(scroll)
             .setPositiveButton("Terminé",null)
-            .setNeutralButton("Piano naturel"){_,_->change(DEFAULT)}
+            .setNeutralButton("Piano naturel"){_,_->change(DEFAULT,DEFAULT_TONE)}
             .show().setOnDismissListener{onClose()}
     }
 }

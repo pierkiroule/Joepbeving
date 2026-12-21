@@ -9,10 +9,11 @@ object Native {
     external fun stop()
     external fun setSound(code: Int)
     external fun setTuning(hz: Int)
+    external fun setTone(code: Int)
     external fun event(status: Int, a: Int, b: Int)
     external fun panic()
     external fun startDemo(): Boolean
     external fun stopDemo()
     external fun stats(): IntArray
-    external fun produce(events: LongArray, durationUs: Long, tags: LongArray, sound: Int, tuningHz: Int, base: String): DoubleArray?
+    external fun produce(events: LongArray, durationUs: Long, tags: LongArray, sound: Int, tuningHz: Int, tone: Int, base: String): DoubleArray?
 }
