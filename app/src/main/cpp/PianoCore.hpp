@@ -116,6 +116,10 @@ class PianoCore {
  std::array<std::array<const Zone*,128>,3> map{};
  struct KeyInfo {float pitch=1,trim=1;unsigned offset=0;};
  std::array<std::array<KeyInfo,128>,3> keyInfo{};
+ // A bank states how many takes it has and where they change. The engine used
+ // to know this: three takes for one particular library, at two fixed
+ // velocities. Now the bank says it, so a two-take instrument switches once.
+ int layerCount=3;std::array<float,3> layerEdges{52.f,86.f,0.f};
  unsigned bankRate=44100;
  std::array<Voice,128> voices{};
  unsigned voiceLimit=64;bool studio=false;
@@ -161,9 +165,13 @@ class PianoCore {
   // The felt slider is neutral at 50: below it the bank opens up, above it the
   // separate felt pole does the darkening, so the two never double-count.
   // Felted hammers move the whole voice down, not only the extra pole: the
-  // board itself is damped by the felt resting on the strings.
+  // board itself is damped by the felt resting on the strings. The pole sits at
+  // -2.0 octaves on this bank rather than -1.4: the Osiris takes carry less top
+  // than the previous library's, so the same setting left the felted body only
+  // 0.61 of the open one where the test asks for 0.60. At -2.0 it measures 0.57
+  // and the glisten of the first 128 ms is unchanged.
   return std::min(sampleRate*.45f,std::max(fundamental*1.6f,(1500.f+4600.f*std::pow(v,.75f))*feltOpen
-         *std::exp2(-1.4f*feltDarken)*(1.f-.23f*soft[channel])));
+         *std::exp2(-2.0f*feltDarken)*(1.f-.23f*soft[channel])));
  }
  void startGrain(int vel){
   if(!sound.texture||!sound.textureAmount||playedFrames<grainAt||grain.env>.002f)return;
@@ -297,11 +305,18 @@ class PianoCore {
  }
 public:
  bool load(const uint8_t* p,size_t bytes){
-  constexpr size_t header=16+88*3*12;
-  if(bytes<header||std::memcmp(p,"OPNO",4)!=0||u32(p+4)!=3)return false;
-  uint32_t count=u32(p+8),rate=u32(p+12);if(count!=90||rate!=44100)return false;
-  size_t at=16;std::array<std::array<KeyInfo,128>,3> keyResult{};
-  for(int n=21;n<=108;n++)for(int l=0;l<3;l++){
+  if(bytes<20||std::memcmp(p,"OPNO",4)!=0||u32(p+4)!=4)return false;
+  const uint32_t count=u32(p+8),rate=u32(p+12),layers=u32(p+16);
+  if(!count||layers<1||layers>3||(rate!=44100&&rate!=48000))return false;
+  size_t at=20;std::array<float,3> edges{0,0,0};
+  for(uint32_t l=0;l+1<layers;l++){
+   if(at+4>bytes)return false;
+   edges[l]=float(u32(p+at));at+=4;
+   if(edges[l]<1.f||edges[l]>127.f)return false;
+  }
+  if(bytes<at+88*layers*12)return false;
+  std::array<std::array<KeyInfo,128>,3> keyResult{};
+  for(int n=21;n<=108;n++)for(uint32_t l=0;l<layers;l++){
    auto cents=u32(p+at),offset=u32(p+at+4),db=u32(p+at+8);at+=12;
    if(cents>200||offset>rate/10||db>2000)return false;
    keyResult[l][n]={std::exp2((int(cents)-100)/1200.f),std::pow(10.f,(int(db)-1000)/2000.f),offset};
@@ -310,21 +325,23 @@ public:
   for(uint32_t i=0;i<count;i++){
    if(at+20>bytes)return false;
    uint32_t lo=u32(p+at),hi=u32(p+at+4),root=u32(p+at+8),layer=u32(p+at+12),n=u32(p+at+16);at+=20;
-   if(lo>hi||hi>108||lo<21||root>108||root<21||layer>2||n<2||n>rate*14u||size_t(n)*4>bytes-at)return false;
+   if(lo>hi||hi>108||lo<21||root>108||root<21||layer>=layers||n<2||n>rate*14u||size_t(n)*4>bytes-at)return false;
    for(uint32_t k=lo;k<=hi;k++){if(covered[layer][k]||keyResult[layer][k].offset>=n-1)return false;covered[layer][k]=true;}
    Zone z;z.lo=int(lo);z.hi=int(hi);z.root=int(root);z.layer=int(layer);z.pcm.resize(size_t(n)*2);
    for(size_t k=0;k<z.pcm.size();k++){uint16_t raw=uint16_t(p[at+2*k])|(uint16_t(p[at+2*k+1])<<8);int v=raw<32768?int(raw):int(raw)-65536;z.pcm[k]=int16_t(v);}
    at+=size_t(n)*4;result.push_back(std::move(z));
   }
   if(at!=bytes)return false;
-  for(int l=0;l<3;l++)for(int n=21;n<=108;n++)if(!covered[l][n])return false;
+  for(uint32_t l=0;l<layers;l++)for(int n=21;n<=108;n++)if(!covered[l][n])return false;
   reset();zones=std::make_shared<const std::vector<Zone>>(std::move(result));keyInfo=keyResult;bankRate=rate;
+  layerCount=int(layers);layerEdges=edges;
   for(auto& x:map)x.fill(nullptr);
   for(const auto& z:*zones)for(int n=z.lo;n<=z.hi;n++)map[z.layer][n]=&z;
   setup();return true;
  }
  bool ready()const{return zones&&!zones->empty();}
  size_t zoneCount() const {return zones?zones->size():0;}
+ int layers() const {return layerCount;}
  bool loadMechanics(const uint8_t* p,size_t size){if(!mechanics.load(p,size))return false;mechanics.setRate(sampleRate,studio);return true;}
  // Retune the existing pitched voices and future notes together; preserve
  // actual pitchless hammer/key/pedal recordings. No added latency or pitch-shift effect.
@@ -380,7 +397,7 @@ public:
  // shares the recordings, not a byte of the real-time playback state.
  std::unique_ptr<PianoCore> studioCopy()const {
   if(!ready())return {};
-  auto p=std::make_unique<PianoCore>();p->zones=zones;p->map=map;p->keyInfo=keyInfo;p->bankRate=bankRate;
+  auto p=std::make_unique<PianoCore>();p->zones=zones;p->map=map;p->keyInfo=keyInfo;p->bankRate=bankRate;p->layerCount=layerCount;p->layerEdges=layerEdges;
   p->voiceLimit=128;p->studio=true;p->mechanics.shareFrom(mechanics);p->milieu.shareFactory(milieu);p->setRate(48000);return p;
  }
  void setRate(unsigned rate){sampleRate=std::clamp(rate,8000u,192000u);setup();reset();mechanics.setRate(sampleRate,studio);}
@@ -408,7 +425,7 @@ public:
   // for why two takes are never summed.
   const float effective=std::clamp(float(b)-18.f*soft[ch],1.f,127.f);
   const float vel=effective/127.f;
-  const int layer=primaryLayer(effective,(random()-.5f)*3.f);
+  const int layer=primaryLayer(effective,layerCount,layerEdges.data(),(random()-.5f)*3.f);
   const Zone* zone=map[layer][a];if(!zone)return;
   const Felt felt=feltFor(vel);
   mechanics.noteOn(ch,a,b,felt.tilt);startGrain(b);milieu.note(a,b);

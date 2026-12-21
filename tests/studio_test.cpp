@@ -66,7 +66,7 @@ int main(int argc,char**argv){
  assert(stress.ok&&stress.peak<=-2.99&&stress.lost==0);
  std::cout<<"Dense sustained chords: "<<stress.peak<<" dBTP, "<<stress.lufs<<" LUFS, zero lost notes.\n";
  std::cout<<"Pitch: "<<f440<<" -> "<<f432<<" Hz; PCM16/24 decoded error "<<maxError<<"; sample peak "<<encodedPeak<<"\n";
- assert(!organique::produce(p,events,0,{},dir+"-invalid").ok);assert(p.active()==0&&p.zoneCount()==90);
+ assert(!organique::produce(p,events,0,{},dir+"-invalid").ok);assert(p.active()==0&&p.zoneCount()==103);
  for(auto t:{"-a","-b","-c","-stress"})for(auto s:{".f32",".wav","-preview.wav",".peaks"})std::remove((dir+t+s).c_str());
  std::cout<<"Studio: independent renderer, tagged mix differs, 24-bit WAV, preview, approximate gated LUFS "<<a.lufs<<", oversampled peak "<<a.peak<<" dBTP, no lost notes\n";
 }

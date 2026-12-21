@@ -1,9 +1,8 @@
-Noct-Salamander Grand Piano V6.3, Chisato Yamauchi, remaster of Salamander Grand Piano by Alexander Holm (Yamaha C5). Tuning: Hiroharu Narikawa.
-Sources: https://www.ir.isas.jaxa.jp/~cyamauch/AccurateSalamander/
-https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
-License: Creative Commons Attribution 3.0 Unported, https://creativecommons.org/licenses/by/3.0/
-O•° modifications: select 90 recordings in layers 3,7,10; convert to 44.1 kHz stereo 16-bit; shorten very long samples with fades; retain individual key tuning, offsets and volume adjustments; MIDI velocity mapping, felt-like filter, stereo voicing, early reflections and limiter.
-Not an actual felt-piano recording or a recording of the instrument owned by Joep Beving.
+Osiris Piano (beta 0.925), Versilian Studios and Karoryfer Samples.
+Sources: https://sample.cloud/packs/osiris-piano , https://github.com/sfzinstruments/Osiris_Piano
+License: Creative Commons Zero 1.0 Universal (public domain dedication), https://creativecommons.org/publicdomain/zero/1.0/
+O•° modifications: microphone A of the three recorded perspectives; 103 recordings in two takes, split at velocity 64; kept at their recorded 48 kHz, stereo 16-bit; leading silence removed; very long tails shortened with fades; per-note tuning measured and kept; the two takes of each note matched in attack brightness by a shelf above 1.5 kHz (6 dB maximum) and brought to a common level; one gain for the whole bank, placing the loudest take at -3 dBFS. MIDI velocity mapping, felt-like filter, stereo voicing, early reflections and limiter are the engine's, not the library's.
+Not a recording of the instrument owned by Joep Beving.
 
 161 additional recordings from the same licensed Noct V6.3 archive: 88 key/hammer releases, 69 damped string releases and 4 pedal sounds. Resampled to stereo 44.1 kHz PCM 16-bit. Triggered by MIDI, with additional processed sympathetic tails. Optional motion uses the same piano recordings; vinyl/twig textures are procedurally synthesized.
 

@@ -22,12 +22,13 @@ jobs:
         uses: actions/cache@v4
         with:
           path: app/src/main/assets/piano.bin
-          key: ${{ runner.os }}-noct-bank-${{ hashFiles('scripts/bank.py', 'scripts/noct-manifest.json') }}
-      - name: Prepare licensed Noct piano bank
+          key: ${{ runner.os }}-osiris-bank-${{ hashFiles('scripts/osiris.py', 'scripts/osiris-manifest.json') }}
+      - name: Prepare the Osiris piano bank
         if: steps.piano-bank.outputs.cache-hit != 'true'
         run: |
           command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
-          python3 scripts/bank.py
+          python3 -m pip install --quiet numpy
+          python3 scripts/osiris.py
       - name: Cache recorded mechanics
         id: mechanics-bank
         uses: actions/cache@v4
