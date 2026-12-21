@@ -122,12 +122,12 @@ class MainActivity : Activity() {
         fun add(view: android.view.View, bottom: Int) { col.addView(view, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(bottom) }) }
         add(label("O•°", 70f, gold).apply { typeface = Typeface.create("serif",Typeface.NORMAL) }, 2)
         add(label("Le piano sensible", 23f), 6)
-        add(label("Prototype natif · MIDI / audio USB", 13f, muted), 32)
-        status = label("Préparation du piano…",18f); add(status, 18)
+        add(label("Piano droit stéréo · moteur natif", 13f, muted), 32)
+        status = label("Préparation des échantillons stéréo…",18f); add(status, 18)
         connect = button("Connecter le piano",true) { connectMidi() }; add(connect, 10)
         activate = button("Activer O•°") { activateLocal() }; add(activate,10)
         restore = button("Restaurer le piano") { restoreLocal(); Native.panic(); if (localMuted) status.text = "Restauration impossible. Réactive Local Control sur le clavier." else status.text = "Piano original restauré."; updateButtons() }; add(restore,10)
-        listen = button("Écouter le piano droit") { preview() }; add(listen,28)
+        listen = button("Écouter O•°") { preview() }; add(listen,28)
         route = label("Sortie audio : —",14f, muted); add(route,12)
         metrics = label("Diagnostic en attente",13f,muted).apply { gravity = Gravity.START; typeface = Typeface.MONOSPACE; setPadding(dp(16),dp(16),dp(16),dp(16)); background = GradientDrawable().apply { setColor(Color.parseColor("#211D1A")); cornerRadius = dp(15).toFloat() } }; add(metrics,16)
         add(label("Le délai affiché n'est pas la latence acoustique totale. Sur le CLP-825, après un débranchement inattendu : DEMO/SONG + PIANO/VOICE, puis B3 pour réactiver Local Control si nécessaire.",12f,muted),0)
@@ -217,7 +217,7 @@ class MainActivity : Activity() {
     private fun preview() {
         if(!loaded||busy)return
         if(Native.stats()[0]!=1&&!startOutput()){status.text="Audio natif indisponible.";return}
-        val id=++previewGeneration;Native.panic();status.text="Écoute du piano droit de test."
+        val id=++previewGeneration;Native.panic();status.text="Écoute de O•°."
         val notes=intArrayOf(45,52,57,60,64,69,64,60,57,52)
         for((i,n) in notes.withIndex()){
             ui.postDelayed({if(id==previewGeneration&&started)Native.event(0x9f,n,75)},i*215L)

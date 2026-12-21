@@ -1,36 +1,47 @@
-"""Convert exact CC0 FreePats compact SFZ to a predecoded mono PCM bank."""
-import argparse, hashlib, json, pathlib, re, struct, subprocess, tempfile
+"""Prepare the pinned CC0 FreePats stereo, two-velocity upright piano bank.
+No network access or decoding is needed at runtime."""
+import argparse, hashlib, pathlib, re, struct, subprocess, tempfile
 P=pathlib.Path
 ROOT=P(__file__).resolve().parents[1]
-URL='https://freepats.zenvoid.org/Piano/UprightPianoKW/UprightPianoKW-small-SFZ+FLAC-20190703.7z'
-ARCHIVE_HASH='e346ef198fcda0694fc66ddb80c2db2a1c700e96e3a1801930e3cebfed37047f'
-PACKED_HASH='b64957617058f711acc7f5e464b8c25935f9625ff8363e89c76ef8a99012e85a'
-MAP_HASH='b8f7ac4512fb1b9f3609ebfd9834a33c42778a8623335b7dde12131f79af8cf8'
+URL='https://freepats.zenvoid.org/Piano/UprightPianoKW/UprightPianoKW-SFZ+FLAC-20220221.7z'
+ARCHIVE_HASH='3a66da3b25a2fd9499d90bcf09f1aee4431825796e249361b48af59b1201e703'
 def digest(data): return hashlib.sha256(data).hexdigest()
-def from_archive(d):
-    p=d/'kw.7z'
-    subprocess.run(['curl','-fSL','--retry','3','--max-time','90',URL,'-o',str(p)],check=True)
+def get_source(d, archive=None):
+    p=archive or d/'kw.7z'
+    if archive is None:
+        subprocess.run(['curl','-fSL','--retry','3','--max-time','120',URL,'-o',str(p)],check=True)
     if digest(p.read_bytes())!=ARCHIVE_HASH: raise ValueError('bad archive hash')
     subprocess.run(['7z','x',str(p),'-o'+str(d)],check=True,stdout=subprocess.DEVNULL)
-    f=next(d.rglob('*.sfz'))
-    for part in f.read_text().split('<region>')[1:]:
-        a=dict(re.findall(r'(\w+)=(\S+)',part)); name=f.parent/a['sample']
-        yield [int(a[k]) for k in ('lokey','hikey','pitch_keycenter')], name.read_bytes()
-def from_packed(p):
-    raw=(p/'kw.bin').read_bytes(); meta=(p/'kw.json').read_bytes()
-    if digest(raw)!=PACKED_HASH or digest(meta)!=MAP_HASH: raise ValueError('bad packed bank hash')
-    for lo,hi,root,_,_,offset,size in json.loads(meta): yield [lo,hi,root],raw[offset:offset+size]
+    return d
+
+def zones(root):
+    file=next(root.rglob('UprightPianoKW-20220221.sfz'))
+    layer=None; groups=re.split(r'(<group>|<region>)',file.read_text())
+    for tag,part in zip(groups[1::2],groups[2::2]):
+        a=dict(re.findall(r'(\w+)=(\S+)',part))
+        if tag=='<group>':
+            layer=0 if a.get('hivel')=='80' else 1 if a.get('lovel')=='81' else None
+        elif tag=='<region>':
+            assert layer in (0,1)
+            if 'key' in a: lo=hi=key=int(a['key'])
+            else: lo,hi,key=(int(a[k]) for k in ('lokey','hikey','pitch_keycenter'))
+            # Preserve natural recorded decays instead of looping. The source
+            # stereo PCM is unmodified apart from 16-bit packing.
+            yield (lo,hi,key,layer),file.parent/a['sample']
+
 def main():
-    p=argparse.ArgumentParser();p.add_argument('--packed',type=P);args=p.parse_args()
+    p=argparse.ArgumentParser();p.add_argument('--archive',type=P);p.add_argument('--extracted',type=P,help='Local development: trusted extracted pinned archive');args=p.parse_args()
     out=ROOT/'app/src/main/assets/piano.bin';out.parent.mkdir(parents=True,exist_ok=True)
     with tempfile.TemporaryDirectory() as tmp:
-        zones=list(from_packed(args.packed) if args.packed else from_archive(P(tmp)))
-        assert len(zones)==26 and sorted(n for (lo,hi,_),_ in zones for n in range(lo,hi+1))==list(range(21,109))
+        root=args.extracted or get_source(P(tmp),args.archive)
+        entries=list(zones(root))
+        assert len(entries)==66
+        for layer in (0,1): assert sorted(n for (lo,hi,_,v),_ in entries if v==layer for n in range(lo,hi+1))==list(range(21,109))
         with out.open('wb') as f:
-            f.write(struct.pack('<4sII',b'OPNO',1,len(zones)))
-            for (lo,hi,root),flac in zones:
-                pcm=subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-i','pipe:0','-ac','1','-ar','44100','-f','s16le','pipe:1'],input=flac,check=True,stdout=subprocess.PIPE).stdout
-                assert 0<len(pcm)<=44100*2*45 and len(pcm)%2==0
-                f.write(struct.pack('<IIII',lo,hi,root,len(pcm)//2)); f.write(pcm)
-    print('Prepared',out, out.stat().st_size,'bytes')
+            f.write(struct.pack('<4sII',b'OPNO',2,len(entries)))
+            for (lo,hi,key,layer),path in entries:
+                pcm=subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-i',str(path),'-ac','2','-ar','44100','-f','s16le','pipe:1'],check=True,stdout=subprocess.PIPE).stdout
+                assert 8<=len(pcm)<=44100*4*45 and len(pcm)%4==0
+                f.write(struct.pack('<IIIII',lo,hi,key,layer,len(pcm)//4));f.write(pcm)
+    print('Prepared',len(entries),'true stereo regions:',out.stat().st_size,'bytes',digest(out.read_bytes()))
 if __name__=='__main__': main()

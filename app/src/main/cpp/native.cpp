@@ -26,7 +26,7 @@ public:
  bool load(AAssetManager* mgr){
   if(piano.ready())return true; if(!mgr)return false;
   AAsset* asset=AAssetManager_open(mgr,"piano.bin",AASSET_MODE_STREAMING);if(!asset)return false;
-  size_t len=AAsset_getLength(asset);if(len<12||len>45*1024*1024){AAsset_close(asset);return false;}
+  size_t len=AAsset_getLength(asset);if(len<12||len>96*1024*1024){AAsset_close(asset);return false;}
   std::vector<uint8_t> data(len);size_t pos=0;while(pos<len){int n=AAsset_read(asset,data.data()+pos,len-pos);if(n<=0)break;pos+=n;}AAsset_close(asset);
   return pos==len&&piano.load(data.data(),data.size());
  }

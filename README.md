@@ -2,7 +2,7 @@
 
 Prototype Android entièrement natif. Aucun WebView ni navigateur. Le clavier envoie les notes et les pédales par USB MIDI ; le moteur C++ rejoue un piano droit échantillonné et envoie un flux audio stéréo via Oboe. Aucun micro ni capture du piano physique.
 
-## Phase 1 — validation sur matériel
+## Phase 2 — piano droit enrichi : test sur matériel
 - Android 10+, ARM64/ARMv7, banque de sons incluse (hors ligne).
 - Brancher le piano USB TO HOST au téléphone avec un câble de données.
 - Ouvrir O•°, choisir « Connecter ». Vérifier le port MIDI et le périphérique audio affichés.
@@ -14,4 +14,4 @@ Prototype Android entièrement natif. Aucun WebView ni navigateur. Le clavier en
 `python3 scripts/bank.py` puis `gradle :app:assembleDebug` (JDK 17, SDK 35, NDK 27.0.12077973, CMake 3.22.1, Gradle 8.11.1). GitHub Actions fabrique et publie le prototype. `g++ -std=c++17 -O2 tests/core_test.cpp -o /tmp/core-test && /tmp/core-test app/src/main/assets/piano.bin` teste le DSP indépendamment d'Android.
 
 ## Banque initiale
-Upright Piano KW (Kawai, FreePats, CC0 1.0), enregistré par Gonzalo et Roberto en janvier 2017, courtoisie d'Inma Martínez de Miguel. Version compacte à une couche de vélocité ; transformation C++ (pas un échantillonnage de l'instrument de Joep Beving). Source : https://github.com/freepats/upright-piano-KW . La banque de test est destinée à la validation du routage et de la latence ; une banque de piano feutré plus riche reste une étape ultérieure.
+Upright Piano KW (Kawai, FreePats, CC0 1.0), enregistré par Gonzalo et Roberto en janvier 2017, courtoisie d'Inma Martínez de Miguel. Version complète 2022-02-21 : 66 régions stéréo, deux couches de vélocité ; feutre, égalisation et réflexions précoces calculés en C++ (pas un échantillonnage de l’instrument de Joep Beving). Source : https://github.com/freepats/upright-piano-KW . Les échantillons proviennent du même piano droit CC0, pas d’un Schimmel feutré original. Le résultat doit encore être validé à l’écoute.
