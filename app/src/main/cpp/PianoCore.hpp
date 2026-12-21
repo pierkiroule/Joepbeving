@@ -15,6 +15,7 @@ struct Stereo {float l=0,r=0;};
 #include "Mechanics.hpp"
 #include "SoundDesign.hpp"
 #include "Resonance.hpp"
+#include "Room.hpp"
 namespace organique {
 struct Zone {int lo=0,hi=0,root=0,layer=0; std::vector<int16_t> pcm;float trim=1;};
 struct Sample {
@@ -159,9 +160,8 @@ class PianoCore {
   return sum;
  }
  std::array<StereoEQ,4> eq{};
- static constexpr unsigned roomSize=16384,roomMask=roomSize-1;
- std::array<Stereo,roomSize> room{};unsigned roomCursor=0;std::array<unsigned,7> taps{};
- Stereo roomTone{},roomBass{};float roomCoef=0,roomBassCoef=0,stage=.55f,roomPanic=1,roomPanicDecay=.998f;bool roomMuted=false;
+ Room hall;
+ float stage=.55f;bool roomMuted=false;
  // Pre-delay and four discrete early reflections. The room answers after the
  // direct sound instead of with it: no delayed copy of the dry signal is ever
  // added, so the bass stays anchored and the mono sum survives.
@@ -233,13 +233,11 @@ class PianoCore {
   eq[1].setup(false,false,260,.8f,.82f,sampleRate);
   eq[2].setup(false,false,1800,-1.05f,.72f,sampleRate);
   eq[3].setup(true,true,4200,-1.2f,.707f,sampleRate);
-  const float ms[7]={17,29,43,59,83,121,163};for(unsigned i=0;i<7;i++)taps[i]=std::clamp(unsigned(ms[i]*sampleRate/1000.f),1u,roomMask);
+  hall.setRate(sampleRate);
   preTap=std::clamp(unsigned(.011f*sampleRate),1u,preMask/2);
   const float early[4]={.004f,.007f,.012f,.019f};
   for(unsigned i=0;i<4;i++)earlyTap[i]=std::clamp(preTap+unsigned(early[i]*sampleRate),1u,preMask);
-  roomBassCoef=1-std::exp(-2*pi*145.f/sampleRate);
-  roomCoef=1-std::exp(-2*pi*5600.f/sampleRate);
-  releaseCoef=std::exp(-1.f/(sampleRate*.075f));roomPanicDecay=std::exp(-1.f/(sampleRate*.012f));
+  releaseCoef=std::exp(-1.f/(sampleRate*.075f));
   sympathetic.setRate(sampleRate);
  }
 public:
@@ -323,7 +321,7 @@ public:
   p->voiceLimit=128;p->studio=true;p->mechanics.shareFrom(mechanics);p->setRate(48000);return p;
  }
  void setRate(unsigned rate){sampleRate=std::clamp(rate,8000u,192000u);setup();reset();mechanics.setRate(sampleRate,studio);}
- void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;room.fill({});roomCursor=0;roomTone={};roomBass={};pre.fill({});preCursor=0;stage=sound.depth/100.f;roomPanic=1;roomMuted=false;sympathetic.clear();resActive=false;for(auto& f:eq)f.clear();}
+ void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;hall.clear();hall.setDepth(sound.depth/100.f);pre.fill({});preCursor=0;stage=sound.depth/100.f;roomMuted=false;sympathetic.clear();resActive=false;for(auto& f:eq)f.clear();}
  unsigned active()const{unsigned n=0;for(auto& v:voices)if(v.alive)n++;return n;}
  uint64_t lost()const{return dropped;}
  void event(int status,int a,int b){
@@ -342,7 +340,7 @@ public:
   }
   if(command==0x80||(command==0x90&&b==0)){mechanics.noteOff(ch,a,b);for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held){v.held=false;if(!sustain[ch])dampVoice(v,b);}updateResonance();return;}
   if(command!=0x90||a<21||a>108)return;
-  if(roomMuted){room.fill({});roomTone={};roomBass={};pre.fill({});roomMuted=false;roomPanic=1;}
+  if(roomMuted){hall.clear();pre.fill({});roomMuted=false;}
   // The recorded take nearest to this dynamic plays the note. See Voicing.hpp
   // for why two takes are never summed.
   const float effective=std::clamp(float(b)-18.f*soft[ch],1.f,127.f);
@@ -397,11 +395,8 @@ public:
   }
   updateResonance();
  }
- void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;roomMuted=true;sympathetic.panic();pre.fill({});resActive=false;}
+ void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;roomMuted=true;hall.panic();sympathetic.panic();pre.fill({});resActive=false;}
  void render(float* out,int frames){
-  // One exponential per block, not per sample: the room gets darker as it
-  // grows, which is what separates a small studio from a hall.
-  roomCoef=1-std::exp(-2*pi*std::clamp(5600.f-3600.f*stage,1400.f,5600.f)/sampleRate);
   for(int i=0;i<frames;i++){
    ++playedFrames;Stereo x{},send{};
    if(!(playedFrames&31u))updateDrift();
@@ -435,29 +430,22 @@ public:
    }
    for(auto& f:eq)x=f.process(x);
    // MIDI-controlled virtual room: pre-delay, four discrete early reflections,
-   // then a damped recirculating tank. The note position stays in the direct
+   // then the eight-line feedback tail. The note position stays in the direct
    // stereo field and no delayed copy of the dry signal is added, so the bass
    // stays anchored and mono compatibility is preserved.
    stage+=.001f*(sound.depth/100.f-stage);
+   hall.setDepth(stage);
    pre[preCursor]=send;
    const Stereo preOut=pre[(preCursor-preTap)&preMask];
    const Stereo er0=pre[(preCursor-earlyTap[0])&preMask],er1=pre[(preCursor-earlyTap[1])&preMask];
    const Stereo er2=pre[(preCursor-earlyTap[2])&preMask],er3=pre[(preCursor-earlyTap[3])&preMask];
    preCursor=(preCursor+1)&preMask;
-   roomTone.l+=roomCoef*(preOut.l-roomTone.l);
-   roomTone.r+=roomCoef*(preOut.r-roomTone.r);
-   roomBass.l+=roomBassCoef*(roomTone.l-roomBass.l);roomBass.r+=roomBassCoef*(roomTone.r-roomBass.r);
-   room[roomCursor]={roomTone.l-roomBass.l,roomTone.r-roomBass.r};
-   if(roomMuted)roomPanic*=roomPanicDecay;
-   const auto a=room[(roomCursor-taps[0])&roomMask],b=room[(roomCursor-taps[1])&roomMask],c=room[(roomCursor-taps[2])&roomMask],d=room[(roomCursor-taps[3])&roomMask];
-   const auto e=room[(roomCursor-taps[4])&roomMask],f=room[(roomCursor-taps[5])&roomMask],g=room[(roomCursor-taps[6])&roomMask];
-   const float wet=(.20f+1.12f*stage)*roomPanic;
-   const float early=(.09f+.30f*stage)*roomPanic;
+   const float early=.09f+.30f*stage;
    x.l+=early*(er0.l+er1.r*.72f+er2.l*.52f+er3.r*.38f);
    x.r+=early*(er0.r+er1.l*.72f+er2.r*.52f+er3.l*.38f);
-   x.l+=wet*(.061f*a.l+.032f*b.r+.025f*c.l+.020f*d.r+.019f*e.l+.013f*f.r+.009f*g.l);
-   x.r+=wet*(.061f*b.r+.032f*a.l+.025f*d.r+.020f*c.l+.019f*e.r+.013f*g.l+.009f*f.r);
-   roomCursor=(roomCursor+1)&roomMask;
+   const Stereo tail=hall.process(preOut);
+   x.l+=tail.l;x.r+=tail.r;
+   if(!(playedFrames&63u))hall.flush();
    const auto detail=mechanics.next();const auto coloration=soundNext();x.l+=detail.l+coloration.l;x.r+=detail.r+coloration.r;
    // Keep float headroom for the separate offline mastering pass.
    if(studio){out[2*i]=x.l;out[2*i+1]=x.r;continue;}
