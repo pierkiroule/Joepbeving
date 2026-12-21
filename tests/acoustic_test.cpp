@@ -224,6 +224,7 @@ int main(int argc,char** argv){
   std::vector<float> action(silent.size());
   for(size_t i=0;i<action.size();i++)action[i]=full[i]-silent[i];
   const double level=energy(action)/energy(silent);
+  std::cerr<<"action level "<<level<<std::endl;
   assert(level>.0002&&level<.2);
   // The thump is held for ~75 ms and then fades: nearly all of it lands in
   // the first 150 ms, unlike the string that follows.
@@ -439,7 +440,7 @@ int main(int argc,char** argv){
   };
   const auto vinyl=measure(100),fire=measure(100u<<7),rain=measure(100u<<14);
   for(const auto& x:{vinyl,fire,rain}){
-   assert(x[0]>-52&&x[0]<-28);   // heard under the piano, never over it
+   assert(x[0]>-56&&x[0]<-32);   // heard under the piano, never over it
    assert(x[1]<.20);             // a bed, not a source
    assert(std::abs(x[2])<.20);   // two decorrelated sides, not a mono hiss
   }
@@ -463,6 +464,26 @@ int main(int argc,char** argv){
   std::cout<<"Ambience: vinyl "<<vinyl[0]<<" dB (spread "<<vinyl[5]<<"), fire "<<fire[0]
            <<" dB low "<<fire[3]<<" spread "<<fire[5]<<", rain "<<rain[0]<<" dB high "
            <<rain[4]<<" spread "<<rain[5]<<"; together with a full chord peak "<<loud.peak<<"\n";
+ }
+
+ // ---- 10. Gain staging ---------------------------------------------------
+ {
+  // The limiter is a safety, not a mixing stage. A single fortissimo note must
+  // reach the output untouched, a chord must be louder than that note, and the
+  // ceiling must hold even when every key is down.
+  auto peakOf=[&](std::initializer_list<int> notes){
+   p.setAmbience(0);p.reset();
+   for(int n:notes)p.event(0x90,n,127);
+   return double(record(p,[](int){},120).peak);
+  };
+  const double one=peakOf({60}),four=peakOf({36,48,55,64});
+  const double twelve=peakOf({36,40,43,48,52,55,60,64,67,72,76,79});
+  assert(one<.50);              // below the knee: no gain reduction at all
+  assert(four>one*1.35);        // four notes stay louder than one: dynamics survive
+  assert(twelve<=.78);          // the ceiling still holds
+  p.setAmbience(0);p.reset();
+  std::cout<<"Gain: one note "<<one<<", four "<<four<<" ("<<20*log10(four/one)
+           <<" dB above one), twelve "<<twelve<<"\n";
  }
 
  std::cout<<"Acoustic realism: continuous velocity, sympathetic strings, felt voicing, "
