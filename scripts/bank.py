@@ -1,47 +1,87 @@
-"""Prepare the pinned CC0 FreePats stereo, two-velocity upright piano bank.
-No network access or decoding is needed at runtime."""
-import argparse, hashlib, pathlib, re, struct, subprocess, tempfile
+"""Build O•° from Noct-Salamander V6.3 (CC BY 3.0).
+Fetch only 90 pinned stereo recordings, not the entire 810 MB ZIP.
+Bank v3 contains three dynamic layers and the source's exact per-key tuning,
+amplitude corrections and start offsets. Runtime needs no network or decoder.
+"""
+import argparse, concurrent.futures, hashlib, json, pathlib, re, struct, subprocess, tempfile, time, urllib.request, zlib
 P=pathlib.Path
 ROOT=P(__file__).resolve().parents[1]
-URL='https://freepats.zenvoid.org/Piano/UprightPianoKW/UprightPianoKW-SFZ+FLAC-20220221.7z'
-ARCHIVE_HASH='3a66da3b25a2fd9499d90bcf09f1aee4431825796e249361b48af59b1201e703'
-def digest(data): return hashlib.sha256(data).hexdigest()
-def get_source(d, archive=None):
-    p=archive or d/'kw.7z'
-    if archive is None:
-        subprocess.run(['curl','-fSL','--retry','3','--max-time','120',URL,'-o',str(p)],check=True)
-    if digest(p.read_bytes())!=ARCHIVE_HASH: raise ValueError('bad archive hash')
-    subprocess.run(['7z','x',str(p),'-o'+str(d)],check=True,stdout=subprocess.DEVNULL)
-    return d
-
-def zones(root):
-    file=next(root.rglob('UprightPianoKW-20220221.sfz'))
-    layer=None; groups=re.split(r'(<group>|<region>)',file.read_text())
-    for tag,part in zip(groups[1::2],groups[2::2]):
-        a=dict(re.findall(r'(\w+)=(\S+)',part))
-        if tag=='<group>':
-            layer=0 if a.get('hivel')=='80' else 1 if a.get('lovel')=='81' else None
-        elif tag=='<region>':
-            assert layer in (0,1)
-            if 'key' in a: lo=hi=key=int(a['key'])
-            else: lo,hi,key=(int(a[k]) for k in ('lokey','hikey','pitch_keycenter'))
-            # Preserve natural recorded decays instead of looping. The source
-            # stereo PCM is unmodified apart from 16-bit packing.
-            yield (lo,hi,key,layer),file.parent/a['sample']
-
-def main():
-    p=argparse.ArgumentParser();p.add_argument('--archive',type=P);p.add_argument('--extracted',type=P,help='Local development: trusted extracted pinned archive');args=p.parse_args()
+MANIFEST=json.loads((ROOT/'scripts/noct-manifest.json').read_text())
+ARCHIVE='httpswww.ir.isas.jaxa.jpcyamauchaccuratesalamander/NoctSalamanderGrandPianoV6.3_48khz24bit_flac.zip'
+URLS=['https://dn721902.ca.archive.org/0/items/'+ARCHIVE,'https://archive.org/download/'+ARCHIVE]
+ARCHIVE_SIZE=848897072
+LAYERS=(3,7,10)
+RATE=44100
+def digest(b):return hashlib.sha256(b).hexdigest()
+def get_member(root, e):
+    p=root/e['path']
+    if p.exists() and digest(p.read_bytes())==e['sha256']:return
+    start=e['offset']
+    end=min(ARCHIVE_SIZE-1,start+e['compressed']+30+len(e['path'].encode())+1024)
+    for attempt in range(4):
+        try:
+            req=urllib.request.Request(URLS[attempt%len(URLS)],headers={'Range':f'bytes={start}-{end}','User-Agent':'O-piano-bank/3.0'})
+            with urllib.request.urlopen(req,timeout=60) as r:
+                if r.status!=206 or not r.headers.get('Content-Range','').startswith(f'bytes {start}-'):raise ValueError('server did not honor range')
+                raw=r.read(end-start+2)
+            h=struct.unpack_from('<4s5H3I2H',raw)
+            if h[0]!=b'PK\x03\x04':raise ValueError('bad ZIP local header')
+            at=30+h[-2]+h[-1]
+            data=raw[at:at+e['compressed']]
+            b=zlib.decompress(data,-15) if e['method']==8 else data
+            if len(b)!=e['size'] or digest(b)!=e['sha256']:raise ValueError('checksum mismatch')
+            p.parent.mkdir(parents=True,exist_ok=True);p.write_bytes(b);return
+        except Exception as exc:
+            print(f'Retrying {e["path"]}: {exc}',flush=True);time.sleep(attempt+1)
+    raise RuntimeError(e['path'])
+def build(root):
+    for e in MANIFEST:
+        p=root/e['path']
+        if not p.exists() or digest(p.read_bytes())!=e['sha256']:raise ValueError('Missing or changed pinned member: '+e['path'])
+    sfz=(root/'sfz_minimum/Noct-SalamanderGrandPiano_flat.sfz').read_text()
+    keys={}
+    regions={}
+    group={}
+    for line in sfz.splitlines():
+        line=line.split('//',1)[0].strip()
+        props=dict(re.findall(r'(\w+)=(\S+)',line))
+        if line.startswith('<group>'):group=props
+        if not line.startswith('<region>'):continue
+        sample=props.get('sample','').replace('\\','/').removeprefix('../')
+        m=re.fullmatch(r'48khz24bit/(\d{3})_[A-G]#?\d+v(\d{2})\.flac',sample)
+        if not m or int(m[2]) not in LAYERS:continue
+        note=int(props['lokey']);layer=LAYERS.index(int(m[2]));rootnote=int(props['pitch_keycenter'])
+        assert 21<=note<=108 and int(props['hikey'])==note
+        keys[(note,layer)]=(int(group.get('tune','0')),round(int(group.get('offset','0'))*RATE/48000),round(float(props.get('volume','0'))*100))
+        regions.setdefault((rootnote,layer,sample),[]).append(note)
+    assert len(regions)==90 and len(keys)==88*3
+    assert all(v==list(range(min(v),max(v)+1)) for v in regions.values())
     out=ROOT/'app/src/main/assets/piano.bin';out.parent.mkdir(parents=True,exist_ok=True)
+    with out.open('wb') as f:
+        f.write(struct.pack('<4sIII',b'OPNO',3,len(regions),RATE))
+        for note in range(21,109):
+            for layer in range(3):
+                cents,offset,db=keys[note,layer]
+                f.write(struct.pack('<III',cents+100,offset,db+1000))
+        for (rootnote,layer,sample),notes in sorted(regions.items()):
+            # Preserve long bass decays; trim only very long recordings to
+            # limit memory, with a slow fade rather than looping.
+            limit=13 if rootnote<48 else 10 if rootnote<72 else 7
+            path=root/sample
+            duration=float(subprocess.check_output(['ffprobe','-v','error','-show_entries','format=duration','-of','default=noprint_wrappers=1:nokey=1',str(path)]))
+            opts=['-af',f'afade=t=out:st={limit-.65}:d=0.65','-t',str(limit)] if duration>limit else []
+            pcm=subprocess.check_output(['ffmpeg','-v','error','-i',str(path),*opts,'-ac','2','-ar',str(RATE),'-f','s16le','pipe:1'])
+            assert 8<=len(pcm)<=RATE*4*14 and len(pcm)%4==0
+            f.write(struct.pack('<IIIII',min(notes),max(notes),rootnote,layer,len(pcm)//4));f.write(pcm)
+    print('Prepared',len(regions),'stereo samples:',out.stat().st_size,'bytes',digest(out.read_bytes()))
+def main():
+    arg=argparse.ArgumentParser();arg.add_argument('--extracted',type=P);args=arg.parse_args()
+    if args.extracted:build(args.extracted);return
     with tempfile.TemporaryDirectory() as tmp:
-        root=args.extracted or get_source(P(tmp),args.archive)
-        entries=list(zones(root))
-        assert len(entries)==66
-        for layer in (0,1): assert sorted(n for (lo,hi,_,v),_ in entries if v==layer for n in range(lo,hi+1))==list(range(21,109))
-        with out.open('wb') as f:
-            f.write(struct.pack('<4sII',b'OPNO',2,len(entries)))
-            for (lo,hi,key,layer),path in entries:
-                pcm=subprocess.run(['ffmpeg','-hide_banner','-loglevel','error','-i',str(path),'-ac','2','-ar','44100','-f','s16le','pipe:1'],check=True,stdout=subprocess.PIPE).stdout
-                assert 8<=len(pcm)<=44100*4*45 and len(pcm)%4==0
-                f.write(struct.pack('<IIIII',lo,hi,key,layer,len(pcm)//4));f.write(pcm)
-    print('Prepared',len(entries),'true stereo regions:',out.stat().st_size,'bytes',digest(out.read_bytes()))
-if __name__=='__main__': main()
+        root=P(tmp)
+        with concurrent.futures.ThreadPoolExecutor(max_workers=12) as ex:
+            for i,future in enumerate(concurrent.futures.as_completed([ex.submit(get_member,root,e) for e in MANIFEST]),1):
+                future.result()
+                if i%10==0 or i==len(MANIFEST):print(f'Fetched {i}/{len(MANIFEST)} pinned members',flush=True)
+        build(root)
+if __name__=='__main__':main()

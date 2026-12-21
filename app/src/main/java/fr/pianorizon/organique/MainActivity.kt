@@ -49,7 +49,7 @@ class MainActivity : Activity() {
     private var preferredRoute = 0
     private var name = ""
     private var noteCount = AtomicLong(0)
-    private var previewGeneration = 0
+    private var previewPlaying = false
     private val ink = Color.parseColor("#EFE3D3")
     private val muted = Color.parseColor("#B3A091")
     private val gold = Color.parseColor("#E3B37C")
@@ -89,7 +89,7 @@ class MainActivity : Activity() {
             ui.post {
                 if (isFinishing || isDestroyed) return@post
                 loaded = ok; busy = false
-                status.text = if (ok) "Branche ton piano en USB." else "La banque piano est introuvable ou invalide."
+                status.text = if (ok) "Écoute O•° ou branche ton piano en USB." else "La banque piano est introuvable ou invalide."
                 updateButtons()
                 if (started && ok && usbMidi() != null) connectMidi()
             }
@@ -103,7 +103,7 @@ class MainActivity : Activity() {
         if (loaded && usbMidi() != null && device == null) connectMidi()
     }
     override fun onStop() {
-        started = false; previewGeneration++; ui.removeCallbacks(refresh)
+        started = false; cancelPreview(); ui.removeCallbacks(refresh)
         audio.unregisterAudioDeviceCallback(audioCallback); midi?.unregisterDeviceCallback(midiCallback)
         disconnectMidi(true); if (loaded) Native.stop(); preferredRoute = 0
         super.onStop()
@@ -122,12 +122,12 @@ class MainActivity : Activity() {
         fun add(view: android.view.View, bottom: Int) { col.addView(view, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(bottom) }) }
         add(label("O•°", 70f, gold).apply { typeface = Typeface.create("serif",Typeface.NORMAL) }, 2)
         add(label("Le piano sensible", 23f), 6)
-        add(label("Piano droit stéréo · moteur natif", 13f, muted), 32)
+        add(label("Piano feutré stéréo · moteur natif", 13f, muted), 32)
         status = label("Préparation des échantillons stéréo…",18f); add(status, 18)
-        connect = button("Connecter le piano",true) { connectMidi() }; add(connect, 10)
+        listen = button("Écouter la démo",true) { preview() }; add(listen,10)
+        connect = button("Connecter le piano") { connectMidi() }; add(connect, 10)
         activate = button("Activer O•°") { activateLocal() }; add(activate,10)
-        restore = button("Restaurer le piano") { restoreLocal(); Native.panic(); if (localMuted) status.text = "Restauration impossible. Réactive Local Control sur le clavier." else status.text = "Piano original restauré."; updateButtons() }; add(restore,10)
-        listen = button("Écouter O•°") { preview() }; add(listen,28)
+        restore = button("Restaurer le piano") { cancelPreview(); restoreLocal(); Native.panic(); if (localMuted) status.text = "Restauration impossible. Réactive Local Control sur le clavier." else status.text = "Piano original restauré."; updateButtons() }; add(restore,28)
         route = label("Sortie audio : —",14f, muted); add(route,12)
         metrics = label("Diagnostic en attente",13f,muted).apply { gravity = Gravity.START; typeface = Typeface.MONOSPACE; setPadding(dp(16),dp(16),dp(16),dp(16)); background = GradientDrawable().apply { setColor(Color.parseColor("#211D1A")); cornerRadius = dp(15).toFloat() } }; add(metrics,16)
         add(label("Le délai affiché n'est pas la latence acoustique totale. Sur le CLP-825, après un débranchement inattendu : DEMO/SONG + PIANO/VOICE, puis B3 pour réactiver Local Control si nécessaire.",12f,muted),0)
@@ -141,7 +141,10 @@ class MainActivity : Activity() {
     private fun isClavinova(s: String) = s.uppercase(Locale.ROOT).replace(" ", "").contains("CLP-825") || s.uppercase(Locale.ROOT).contains("CLP825")
     private fun usbOutputs() = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).filter { it.type == AudioDeviceInfo.TYPE_USB_DEVICE || it.type == AudioDeviceInfo.TYPE_USB_HEADSET || it.type == AudioDeviceInfo.TYPE_USB_ACCESSORY }
     private fun outputName(id: Int) = audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS).firstOrNull { it.id==id }?.productName?.toString() ?: if(id>0) "Périphérique $id" else "Sortie système"
-    private fun usbOutput() = usbOutputs().firstOrNull { isClavinova(it.productName.toString()) } ?: usbOutputs().singleOrNull()
+    private fun usbOutput() = usbOutputs().firstOrNull {
+        val n=it.productName.toString()
+        isClavinova(n)||n.contains("Clavinova",ignoreCase=true)
+    } ?: usbOutputs().singleOrNull()
     private fun startOutput() : Boolean {
         val preferred = usbOutput()?.id ?: 0
         preferredRoute = preferred
@@ -151,9 +154,11 @@ class MainActivity : Activity() {
         if (!loaded || !started || busy) return
         val next = usbOutput()?.id ?: 0
         if (preferredRoute!=next && (device!=null || Native.stats()[0]==1)) {
-            restoreLocal(); Native.panic(); previewGeneration++
+            val wasPlaying=previewPlaying;cancelPreview();restoreLocal();Native.panic()
             if (!startOutput()) status.text="Sortie audio indisponible. Piano local restauré si possible."
+            else if (wasPlaying && Native.startDemo()) { previewPlaying=true;status.text="Démo O•° · nouvelle sortie audio." }
             else if (device!=null) status.text="Sortie modifiée. Vérifie le routage, puis active O•°."
+            else status.text="Sortie audio modifiée. Écoute O•°."
             updateButtons()
         }
     }
@@ -162,7 +167,7 @@ class MainActivity : Activity() {
         if (device!=null) disconnectMidi(true)
         val info=usbMidi()
         if (info==null) { status.text="Aucun piano MIDI USB détecté. Vérifie le câble de données.";updateButtons();return }
-        if (!startOutput()) { status.text="Impossible d'ouvrir la sortie audio native.";return }
+        cancelPreview();if (!startOutput()) { status.text="Impossible d'ouvrir la sortie audio native.";updateButtons();return }
         name=deviceName(info);busy=true;status.text="Connexion à $name…";updateButtons()
         val token=++generation
         try {
@@ -207,22 +212,32 @@ class MainActivity : Activity() {
         }
     }
     private fun disconnectMidi(restoreFirst:Boolean) {
-        generation++;busy=false;receiving=false
+        generation++;busy=false;receiving=false;cancelPreview()
         if(restoreFirst)restoreLocal()
         if(loaded)Native.panic()
         runCatching{source?.close()};runCatching{sink?.close()};runCatching{device?.close()}
         source=null;sink=null;device=null;name=""
         updateButtons()
     }
+    private fun idleStatus():String = when {
+        receiving -> "O•° actif · Joue une première note."
+        device!=null -> "MIDI connecté. Active O•° pour jouer."
+        else -> "Écoute O•° ou branche ton piano en USB."
+    }
+    private fun cancelPreview() {
+        if(previewPlaying) Native.stopDemo()
+        previewPlaying=false
+    }
     private fun preview() {
-        if(!loaded||busy)return
-        if(Native.stats()[0]!=1&&!startOutput()){status.text="Audio natif indisponible.";return}
-        val id=++previewGeneration;Native.panic();status.text="Écoute de O•°."
-        val notes=intArrayOf(45,52,57,60,64,69,64,60,57,52)
-        for((i,n) in notes.withIndex()){
-            ui.postDelayed({if(id==previewGeneration&&started)Native.event(0x9f,n,75)},i*215L)
-            ui.postDelayed({if(id==previewGeneration&&started)Native.event(0x8f,n,0)},i*215L+540)
+        if(!loaded||busy||!started)return
+        if(previewPlaying){
+            cancelPreview();status.text=idleStatus();updateButtons();return
         }
+        // USB-audio independently of MIDI; without USB the native stream
+        // uses Android's current media output (speaker or connected headset).
+        if(Native.stats()[0]!=1&&!startOutput()){status.text="Audio natif indisponible.";updateButtons();return}
+        if(!Native.startDemo()){status.text="Démo audio indisponible.";updateButtons();return}
+        previewPlaying=true;status.text="Écoute de O•° · 29 secondes."
         updateButtons()
     }
     private fun updateButtons() {
@@ -231,11 +246,16 @@ class MainActivity : Activity() {
         activate.isEnabled=loaded&&!busy&&device!=null&&!receiving
         restore.isEnabled=loaded&&(receiving||localMuted)
         listen.isEnabled=loaded&&!busy
+        listen.text=if(previewPlaying) "Arrêter la démo" else "Écouter la démo"
         for(b in listOf(connect,activate,restore,listen))b.alpha=if(b.isEnabled)1f else .38f
     }
     private fun updateMetrics() {
         if(!loaded)return
-        val d=Native.stats();val usb=d[0]==1 && usbOutputs().any { it.id==d[1] }
+        val d=Native.stats()
+        if(previewPlaying&&(d[0]==0||d[12]==0)){
+            previewPlaying=false;status.text=if(d[0]==0)"Démo interrompue. Réessaie." else idleStatus();updateButtons()
+        }
+        val usb=d[0]==1 && usbOutputs().any { it.id==d[1] }
         if(d[0]==0&&receiving){restoreLocal();status.text="Audio interrompu. Piano local restauré si possible. Reconnecte.";updateButtons()}
         route.text=if(d[0]==1) "Sortie : ${outputName(d[1])}${if(usb) " · USB" else ""}\n${d[2]} Hz · stéréo · ${if(d[11]==1) "faible latence" else "mode standard"}" else "Sortie audio : arrêtée"
         val buffer=if(d[2]>0)String.format(Locale.FRANCE,"%.1f ms",1000.0*d[3]/d[2])else "—"

@@ -1,0 +1,746 @@
+[
+  {
+    "path": "48khz24bit/021_A0v03.flac",
+    "offset": 6005393,
+    "compressed": 3007984,
+    "size": 3015795,
+    "method": 8,
+    "sha256": "5f6257ac4c25b2eaa1693d175cae6080b32b58b4185a2f6e28c0530982c33093"
+  },
+  {
+    "path": "48khz24bit/021_A0v07.flac",
+    "offset": 18670580,
+    "compressed": 3273422,
+    "size": 3281189,
+    "method": 8,
+    "sha256": "0376ace3aee0b816c5422668bfaa6ec7b0a3abb03a23721c73d5a0bac6e43b38"
+  },
+  {
+    "path": "48khz24bit/021_A0v10.flac",
+    "offset": 28239650,
+    "compressed": 3202986,
+    "size": 3210739,
+    "method": 8,
+    "sha256": "335dd0f3f3c9598e6deedda6420debdbcae9616775be3a2750d48b839d481687"
+  },
+  {
+    "path": "48khz24bit/024_C1v03.flac",
+    "offset": 53800019,
+    "compressed": 3112980,
+    "size": 3120929,
+    "method": 8,
+    "sha256": "fb40a828227e7bcfd26fc5d3c6584bcd94b665e048d73ec2dffae5a061e781b6"
+  },
+  {
+    "path": "48khz24bit/024_C1v07.flac",
+    "offset": 65802500,
+    "compressed": 2956223,
+    "size": 2963947,
+    "method": 8,
+    "sha256": "670e2876bcb60a0c33090f7cda968a499461d1569c31e92bce50292fcb96b212"
+  },
+  {
+    "path": "48khz24bit/024_C1v10.flac",
+    "offset": 74530293,
+    "compressed": 2889254,
+    "size": 2897089,
+    "method": 8,
+    "sha256": "36cb6745d0684b36fb9c781c93455f9ac7d531239c2e14d47c1cd65a656829e2"
+  },
+  {
+    "path": "48khz24bit/027_D#1v03.flac",
+    "offset": 98271865,
+    "compressed": 3137916,
+    "size": 3145542,
+    "method": 8,
+    "sha256": "ed39424350b61f004b9596d96024a6cac6b92c931a374f0a9e50a2b07a233970"
+  },
+  {
+    "path": "48khz24bit/027_D#1v07.flac",
+    "offset": 111246124,
+    "compressed": 3238042,
+    "size": 3245658,
+    "method": 8,
+    "sha256": "04f7f08573e9b175caff85dedecfc7cfc92ef8b32ad5d7470b11cffaf998d57e"
+  },
+  {
+    "path": "48khz24bit/027_D#1v10.flac",
+    "offset": 120921617,
+    "compressed": 3144301,
+    "size": 3151963,
+    "method": 8,
+    "sha256": "0949f5eccb64d1818e2eb4a7c57b21158065cbfd8767e8f3fe9a10d01dcdcd13"
+  },
+  {
+    "path": "48khz24bit/030_F#1v03.flac",
+    "offset": 148451604,
+    "compressed": 2785812,
+    "size": 2793559,
+    "method": 8,
+    "sha256": "cce7c70bfc8bae5ab06f7cb6e039ec484f26a95d49035e91e8d571ce8022142e"
+  },
+  {
+    "path": "48khz24bit/030_F#1v07.flac",
+    "offset": 159625979,
+    "compressed": 3081690,
+    "size": 3089375,
+    "method": 8,
+    "sha256": "a582431f208c68310fcc592c5fe26f77d8d60ac332946ea219fba0c365044c2f"
+  },
+  {
+    "path": "48khz24bit/030_F#1v10.flac",
+    "offset": 168839686,
+    "compressed": 3060615,
+    "size": 3068340,
+    "method": 8,
+    "sha256": "e2ce3a54e8cc40753385117476da62d308b72711fa83e7f3c822d24c9c887bf8"
+  },
+  {
+    "path": "48khz24bit/033_A1v03.flac",
+    "offset": 195646996,
+    "compressed": 2791929,
+    "size": 2799705,
+    "method": 8,
+    "sha256": "346ae097577bf7bb44a1285d286144654000f86a53b0955dfc92a22c850d1746"
+  },
+  {
+    "path": "48khz24bit/033_A1v07.flac",
+    "offset": 206842799,
+    "compressed": 3094999,
+    "size": 3102735,
+    "method": 8,
+    "sha256": "ae468edd1256b370f98722ed608549d5c7093aadfdea0c0ca673d8ae48f3c278"
+  },
+  {
+    "path": "48khz24bit/033_A1v10.flac",
+    "offset": 216096274,
+    "compressed": 3072510,
+    "size": 3080241,
+    "method": 8,
+    "sha256": "aeb44c4c583a7582a977f0cd0d448f0f1b59306e70bd7a0f9a81ec7b88294292"
+  },
+  {
+    "path": "48khz24bit/036_C2v03.flac",
+    "offset": 242775117,
+    "compressed": 2843255,
+    "size": 2850976,
+    "method": 8,
+    "sha256": "6b4ed1ecc015609255cf52d12dc721083848678348862748a4188661802d139d"
+  },
+  {
+    "path": "48khz24bit/036_C2v07.flac",
+    "offset": 254467310,
+    "compressed": 3019286,
+    "size": 3026975,
+    "method": 8,
+    "sha256": "3edca6587fa396ef3104f4cbf7ce8d7fdc71469a049051d29a66448cc0f95c3e"
+  },
+  {
+    "path": "48khz24bit/036_C2v10.flac",
+    "offset": 263473135,
+    "compressed": 2949779,
+    "size": 2957468,
+    "method": 8,
+    "sha256": "002e85e1b2b138799e484b93532c51c17f2c8a7bc4ac0e1e0f67a654908b9c60"
+  },
+  {
+    "path": "48khz24bit/039_D#2v03.flac",
+    "offset": 287457472,
+    "compressed": 2993370,
+    "size": 3001105,
+    "method": 8,
+    "sha256": "40e106079b956dbdbd63b6dc6dd26fbe2a1247f8dc549ee7498ff77c54431777"
+  },
+  {
+    "path": "48khz24bit/039_D#2v07.flac",
+    "offset": 299467379,
+    "compressed": 2987993,
+    "size": 2995737,
+    "method": 8,
+    "sha256": "9fb2816878ab4776fc9fc225cabe54b09f4236923d5781d931187aee9d77d9b0"
+  },
+  {
+    "path": "48khz24bit/039_D#2v10.flac",
+    "offset": 308360624,
+    "compressed": 2937730,
+    "size": 2945437,
+    "method": 8,
+    "sha256": "0a82739f4f313bf89ae8ee5d3bd0711b0c405381b9e34021390a30beceab6f37"
+  },
+  {
+    "path": "48khz24bit/042_F#2v03.flac",
+    "offset": 331709058,
+    "compressed": 2843411,
+    "size": 2851186,
+    "method": 8,
+    "sha256": "36d08adbf0202a01ef2710241aee9452bb82d0e12144e748ba590b3a2239c3a6"
+  },
+  {
+    "path": "48khz24bit/042_F#2v07.flac",
+    "offset": 343016813,
+    "compressed": 2801226,
+    "size": 2809013,
+    "method": 8,
+    "sha256": "aff94ae644e5c166083a580fedc0279ba63b93a6ea53761dad4a5707236bb6dd"
+  },
+  {
+    "path": "48khz24bit/042_F#2v10.flac",
+    "offset": 351334876,
+    "compressed": 2730599,
+    "size": 2738384,
+    "method": 8,
+    "sha256": "ac5d3db6a157826418b5d48cfc64a32bb2b77844222d56c6d15ab590eade8c4c"
+  },
+  {
+    "path": "48khz24bit/045_A2v03.flac",
+    "offset": 374759032,
+    "compressed": 2275420,
+    "size": 2283266,
+    "method": 8,
+    "sha256": "7f2f009ac4c476cd55c01b1a32212a99d5472ee733dc92b96bc268149658ba35"
+  },
+  {
+    "path": "48khz24bit/045_A2v07.flac",
+    "offset": 383813790,
+    "compressed": 2214663,
+    "size": 2222514,
+    "method": 8,
+    "sha256": "017db5bb2f2742edd29904efeb6f7c84c4a80d28fadd029e9a52310d468b6013"
+  },
+  {
+    "path": "48khz24bit/045_A2v10.flac",
+    "offset": 390505321,
+    "compressed": 2146196,
+    "size": 2154055,
+    "method": 8,
+    "sha256": "6fb6718f684b0128d6b5d6885da877da9fd72c6607d9113e70b72e7bc8d6220b"
+  },
+  {
+    "path": "48khz24bit/048_C3v03.flac",
+    "offset": 410048845,
+    "compressed": 2171614,
+    "size": 2179476,
+    "method": 8,
+    "sha256": "f189526a7aa2ad22b56cbee875f403bb4b9b12f3a4de58cb77038a6015b5a4bf"
+  },
+  {
+    "path": "48khz24bit/048_C3v07.flac",
+    "offset": 418662041,
+    "compressed": 2103106,
+    "size": 2111017,
+    "method": 8,
+    "sha256": "4ac3077b60b37a742ef79e462f1857108b280ca31399ae1b5295f72d7a53ba85"
+  },
+  {
+    "path": "48khz24bit/048_C3v10.flac",
+    "offset": 424998015,
+    "compressed": 2038767,
+    "size": 2046694,
+    "method": 8,
+    "sha256": "605249852850b5390065c00fb934198fd270c4dffdb7341cfc1a393f4523cbe9"
+  },
+  {
+    "path": "48khz24bit/051_D#3v03.flac",
+    "offset": 441981691,
+    "compressed": 2109100,
+    "size": 2116917,
+    "method": 8,
+    "sha256": "297c86eb463890473dace413d3c803f66345c34d477d5c27b8312fcff3e79c5d"
+  },
+  {
+    "path": "48khz24bit/051_D#3v07.flac",
+    "offset": 450345660,
+    "compressed": 2055291,
+    "size": 2063117,
+    "method": 8,
+    "sha256": "7e587e776a1ad6cea45ee72641662a58ba46c54f2b2ffe75230b1c9b463768f5"
+  },
+  {
+    "path": "48khz24bit/051_D#3v10.flac",
+    "offset": 456520603,
+    "compressed": 2069249,
+    "size": 2077101,
+    "method": 8,
+    "sha256": "01b4f472c32d5ea8274986af1635277aaafe523824d141a5f5b59435d7c16913"
+  },
+  {
+    "path": "48khz24bit/054_F#3v03.flac",
+    "offset": 473475472,
+    "compressed": 2217418,
+    "size": 2225262,
+    "method": 8,
+    "sha256": "45c7bce941b0b6de964d2c8e628a1bee87f5d729a1e338bd6e31ff4227e4d1cc"
+  },
+  {
+    "path": "48khz24bit/054_F#3v07.flac",
+    "offset": 482300514,
+    "compressed": 2176545,
+    "size": 2184339,
+    "method": 8,
+    "sha256": "c180043d5402b55447704536403b22422d1d9e3d6cb35531b1579a59b9c63d90"
+  },
+  {
+    "path": "48khz24bit/054_F#3v10.flac",
+    "offset": 488756351,
+    "compressed": 2112351,
+    "size": 2120184,
+    "method": 8,
+    "sha256": "fbc12e67147448c85cf329f3dd0afc0834c67347b4c0d96a608690413b7dda15"
+  },
+  {
+    "path": "48khz24bit/057_A3v03.flac",
+    "offset": 507458815,
+    "compressed": 2193945,
+    "size": 2201757,
+    "method": 8,
+    "sha256": "b59084b37304e449fe0a336b94df7101076df3d0e05be4d605a73b1998bf015e"
+  },
+  {
+    "path": "48khz24bit/057_A3v07.flac",
+    "offset": 516034362,
+    "compressed": 2084640,
+    "size": 2092461,
+    "method": 8,
+    "sha256": "7387af733b48c6e738a0856992d9af667c575fc315fafc3adc55458de2211c3f"
+  },
+  {
+    "path": "48khz24bit/057_A3v10.flac",
+    "offset": 522118243,
+    "compressed": 1998926,
+    "size": 2006767,
+    "method": 8,
+    "sha256": "4c330f93a07cb70fcd3ad2be6e6e32cecf4377f709a893f9296ff5ffa55a2766"
+  },
+  {
+    "path": "48khz24bit/060_C4v03.flac",
+    "offset": 539610169,
+    "compressed": 2043250,
+    "size": 2051074,
+    "method": 8,
+    "sha256": "10dbc04b30ff43c34154a2b92c0fdc2337267195b4b1628cb24f30ec34f94b22"
+  },
+  {
+    "path": "48khz24bit/060_C4v07.flac",
+    "offset": 547584716,
+    "compressed": 1959196,
+    "size": 1967030,
+    "method": 8,
+    "sha256": "924c63cdf9a59697678f9734d0c8effc89c5f33ba522b352afd8086706f08951"
+  },
+  {
+    "path": "48khz24bit/060_C4v10.flac",
+    "offset": 553516992,
+    "compressed": 1981594,
+    "size": 1989432,
+    "method": 8,
+    "sha256": "1fa49eb69e699a4b0d0cab6a083cf6b15e08c4a771bfa0ef87e66a9d685bb400"
+  },
+  {
+    "path": "48khz24bit/063_D#4v03.flac",
+    "offset": 570454593,
+    "compressed": 1657152,
+    "size": 1665075,
+    "method": 8,
+    "sha256": "322cf320db377f26d14775473f879404176bcfc6fb208ac88735db8369c5e583"
+  },
+  {
+    "path": "48khz24bit/063_D#4v07.flac",
+    "offset": 577243129,
+    "compressed": 1687103,
+    "size": 1695055,
+    "method": 8,
+    "sha256": "f3b323cbc69fcd28dc540776efc28cbfde1145158ead89fd4d0400f368bc309a"
+  },
+  {
+    "path": "48khz24bit/063_D#4v10.flac",
+    "offset": 582352450,
+    "compressed": 1634419,
+    "size": 1642373,
+    "method": 8,
+    "sha256": "8b40eb87e027dcaaac379f22f93f01324a268cb4f7247734083e6ed0a280470d"
+  },
+  {
+    "path": "48khz24bit/066_F#4v03.flac",
+    "offset": 597419368,
+    "compressed": 1516848,
+    "size": 1524757,
+    "method": 8,
+    "sha256": "3c17c3b9b4317cae1d6e1f47dd04fa96fa24b3ed9d8f433a8461c07c0fed7069"
+  },
+  {
+    "path": "48khz24bit/066_F#4v07.flac",
+    "offset": 603420441,
+    "compressed": 1537268,
+    "size": 1545292,
+    "method": 8,
+    "sha256": "65ebc6f0709110763f8f01b297bc19560562430c93520af9fe3458953745b3bf"
+  },
+  {
+    "path": "48khz24bit/066_F#4v10.flac",
+    "offset": 607995275,
+    "compressed": 1487448,
+    "size": 1495524,
+    "method": 8,
+    "sha256": "35b97be066fbd9020c7dbf388705c2bc88202854c3bf22fe0a63a7e0d137eb88"
+  },
+  {
+    "path": "48khz24bit/069_A4v03.flac",
+    "offset": 622185115,
+    "compressed": 1695214,
+    "size": 1703097,
+    "method": 8,
+    "sha256": "8571c985e196c3fff9175d9577c001d52ecf63d47ceecb4ec6c84be6fcd48821"
+  },
+  {
+    "path": "48khz24bit/069_A4v07.flac",
+    "offset": 628896441,
+    "compressed": 1611373,
+    "size": 1619281,
+    "method": 8,
+    "sha256": "db5a0f661d741c2ba14156ad198e49f3ac743ede57bbc4836d8c0673de27876d"
+  },
+  {
+    "path": "48khz24bit/069_A4v10.flac",
+    "offset": 633720189,
+    "compressed": 1643367,
+    "size": 1651278,
+    "method": 8,
+    "sha256": "3755b36ac42c2aa619c5a27bfc850af508dab8952aa3fc5223f9814eec70ec34"
+  },
+  {
+    "path": "48khz24bit/072_C5v03.flac",
+    "offset": 646945453,
+    "compressed": 1573450,
+    "size": 1581411,
+    "method": 8,
+    "sha256": "c0ff636adbef2637d7619d970929f01778899d18fdae707b916d88350bd9b090"
+  },
+  {
+    "path": "48khz24bit/072_C5v07.flac",
+    "offset": 653576720,
+    "compressed": 1756581,
+    "size": 1764545,
+    "method": 8,
+    "sha256": "a86e1c8dbb23cbab969f3596f504b4dd7d6da845d931d5c2a7881c9ef1121bc0"
+  },
+  {
+    "path": "48khz24bit/072_C5v10.flac",
+    "offset": 658862899,
+    "compressed": 1746767,
+    "size": 1754777,
+    "method": 8,
+    "sha256": "a4a6dccf45b7e9ce99ac4d062bfabb9020734eebe00b1998665970a0d2555fad"
+  },
+  {
+    "path": "48khz24bit/075_D#5v03.flac",
+    "offset": 672276657,
+    "compressed": 1358382,
+    "size": 1366392,
+    "method": 8,
+    "sha256": "421d4b66dca8eb157a4d6adf30c82c54e0136a429020a50e0661cfd56fc07088"
+  },
+  {
+    "path": "48khz24bit/075_D#5v07.flac",
+    "offset": 677843566,
+    "compressed": 1418565,
+    "size": 1426491,
+    "method": 8,
+    "sha256": "a4ff62923dcf4aa24f8e6c7bc55a8e568e3f7376ebce2a857dc6e2066cc8dd87"
+  },
+  {
+    "path": "48khz24bit/075_D#5v10.flac",
+    "offset": 682096964,
+    "compressed": 1434592,
+    "size": 1442558,
+    "method": 8,
+    "sha256": "c8db80d50fabce95ed8bd5ed2db205c124b65686b2f68a391bd5e92dfd40a224"
+  },
+  {
+    "path": "48khz24bit/078_F#5v03.flac",
+    "offset": 694726403,
+    "compressed": 1350758,
+    "size": 1358692,
+    "method": 8,
+    "sha256": "5dc0b6b845f345188e70cfd40ba0db0576609afcc28e2b7e3a716d429159d443"
+  },
+  {
+    "path": "48khz24bit/078_F#5v07.flac",
+    "offset": 700196173,
+    "compressed": 1319761,
+    "size": 1327809,
+    "method": 8,
+    "sha256": "b324fb10670c44086bb4991a3a31985b02fb1269e8065ed622ccfbda5f5321ab"
+  },
+  {
+    "path": "48khz24bit/078_F#5v10.flac",
+    "offset": 704118052,
+    "compressed": 1270488,
+    "size": 1278510,
+    "method": 8,
+    "sha256": "c8f429c862b2ef1df0581fe21b63ebf02a9e1d8541a920cc0c0f941a085f91a6"
+  },
+  {
+    "path": "48khz24bit/081_A5v03.flac",
+    "offset": 714750484,
+    "compressed": 838729,
+    "size": 846703,
+    "method": 8,
+    "sha256": "b7ba628af8939e9a41b2c772fc688b4f5e8f3e6ce02da5585a6473f17ec49adf"
+  },
+  {
+    "path": "48khz24bit/081_A5v07.flac",
+    "offset": 718925332,
+    "compressed": 1186342,
+    "size": 1194323,
+    "method": 8,
+    "sha256": "5bba0899ed8c0664423290426768d5c2d637dfb5e0d003de4e9108fd1a67fe53"
+  },
+  {
+    "path": "48khz24bit/081_A5v10.flac",
+    "offset": 722439794,
+    "compressed": 1086999,
+    "size": 1095116,
+    "method": 8,
+    "sha256": "8c4e691ec4816724f8151a9da3b766e96f3b2ce1e25c216a1a4cc91cee920806"
+  },
+  {
+    "path": "48khz24bit/084_C6v03.flac",
+    "offset": 731478372,
+    "compressed": 701552,
+    "size": 709550,
+    "method": 8,
+    "sha256": "1858056af89c231ad506ed7e4443d26adeae05a6df10cb23ecd318e3b07fb2dd"
+  },
+  {
+    "path": "48khz24bit/084_C6v07.flac",
+    "offset": 734647714,
+    "compressed": 829751,
+    "size": 837778,
+    "method": 8,
+    "sha256": "f762a97e6140669bdc6984fb53cfea645a74c6b470151b8daa98a12a9ab37d20"
+  },
+  {
+    "path": "48khz24bit/084_C6v10.flac",
+    "offset": 737065398,
+    "compressed": 757973,
+    "size": 766022,
+    "method": 8,
+    "sha256": "8d0abd14d7d72e4d754c62699a80200c8c66407bfdfb68bd0a440d7628b613db"
+  },
+  {
+    "path": "48khz24bit/087_D#6v03.flac",
+    "offset": 744172418,
+    "compressed": 860696,
+    "size": 868711,
+    "method": 8,
+    "sha256": "c4024fe4aae1390f5cd5af6b03baa2d12aa7380903fc91c1289f81bb75323d18"
+  },
+  {
+    "path": "48khz24bit/087_D#6v07.flac",
+    "offset": 747457174,
+    "compressed": 786795,
+    "size": 794841,
+    "method": 8,
+    "sha256": "dd9efc2a7d4cd4c5fa4dcbb9b1a3ea5913fee6cc420492c3b1c13c7307e9abcb"
+  },
+  {
+    "path": "48khz24bit/087_D#6v10.flac",
+    "offset": 749805917,
+    "compressed": 792326,
+    "size": 800382,
+    "method": 8,
+    "sha256": "4718aa0b9a25b097af598737cb280a74e948d741355dab7b54d92acfab5e2dff"
+  },
+  {
+    "path": "48khz24bit/090_F#6v03.flac",
+    "offset": 756918185,
+    "compressed": 726492,
+    "size": 734517,
+    "method": 8,
+    "sha256": "f3fcd41e48a57dc51d9a6e32aa11cbb27a51ca39730ad89cdcde8fcceef77d7b"
+  },
+  {
+    "path": "48khz24bit/090_F#6v07.flac",
+    "offset": 759838040,
+    "compressed": 760184,
+    "size": 768219,
+    "method": 8,
+    "sha256": "201b3812aaf835dc50821d1967d3058202caf758b050e997317f8684841988ac"
+  },
+  {
+    "path": "48khz24bit/090_F#6v10.flac",
+    "offset": 762025559,
+    "compressed": 738064,
+    "size": 746092,
+    "method": 8,
+    "sha256": "d8db652cb8a1663d88f4ada62a77eddbb85ceb1a7823114842e121f177271910"
+  },
+  {
+    "path": "48khz24bit/093_A6v03.flac",
+    "offset": 768443455,
+    "compressed": 747084,
+    "size": 755125,
+    "method": 8,
+    "sha256": "436bcdadc087fc8ad695eada9ab42c0ad58fb5159475d8d7277679cd74fba9b4"
+  },
+  {
+    "path": "48khz24bit/093_A6v07.flac",
+    "offset": 771623882,
+    "compressed": 813165,
+    "size": 821177,
+    "method": 8,
+    "sha256": "9da1f482e7ec57d5aae324015f0590b9c9fb28e089d50fbcb24874cdc35edb75"
+  },
+  {
+    "path": "48khz24bit/093_A6v10.flac",
+    "offset": 774013938,
+    "compressed": 764152,
+    "size": 772204,
+    "method": 8,
+    "sha256": "8f8b7c62787d18ac5066541012822623a721df57dc3123a0b54d505eeacf5f2d"
+  },
+  {
+    "path": "48khz24bit/096_C7v03.flac",
+    "offset": 780244673,
+    "compressed": 607880,
+    "size": 615928,
+    "method": 8,
+    "sha256": "bdd04ded5b907d3c31ec8bfdd0641738d44f15b4d772701d609b6cccaa3d5b6a"
+  },
+  {
+    "path": "48khz24bit/096_C7v07.flac",
+    "offset": 782470235,
+    "compressed": 548064,
+    "size": 556144,
+    "method": 8,
+    "sha256": "2f0f302e068692101aa58f4376b69d9b7bb5fbc42665588461b561bbbbfc7279"
+  },
+  {
+    "path": "48khz24bit/096_C7v10.flac",
+    "offset": 784002066,
+    "compressed": 532641,
+    "size": 540714,
+    "method": 8,
+    "sha256": "837f304c4a2bf4cb9c8da321fc171256434484879b0160bea161fdfb99366872"
+  },
+  {
+    "path": "48khz24bit/099_D#7v03.flac",
+    "offset": 788824462,
+    "compressed": 671457,
+    "size": 679497,
+    "method": 8,
+    "sha256": "ba9b0e8dda5b9083d43e6af0ff036c408709a9f417125202655abbeb428e4aa5"
+  },
+  {
+    "path": "48khz24bit/099_D#7v07.flac",
+    "offset": 791319727,
+    "compressed": 572523,
+    "size": 580645,
+    "method": 8,
+    "sha256": "1960d599f69bf4fb9b0d8973bbc6a1a98057d82ef929b524e651f9e85c647511"
+  },
+  {
+    "path": "48khz24bit/099_D#7v10.flac",
+    "offset": 792994868,
+    "compressed": 531311,
+    "size": 539371,
+    "method": 8,
+    "sha256": "5554fb7049e13a98de124c19021e327c2ffa75005f9c7298bd9d01c6a5c5bc1d"
+  },
+  {
+    "path": "48khz24bit/102_F#7v03.flac",
+    "offset": 797560928,
+    "compressed": 607624,
+    "size": 615687,
+    "method": 8,
+    "sha256": "9d998540a9098da4ee38b17d7351451c8c750b29ce8f2afee87260d958056e33"
+  },
+  {
+    "path": "48khz24bit/102_F#7v07.flac",
+    "offset": 799939443,
+    "compressed": 563397,
+    "size": 571453,
+    "method": 8,
+    "sha256": "340bc0129c96c48e66506ee5d63cc326062783e01828cd8117fc738e79afbfd5"
+  },
+  {
+    "path": "48khz24bit/102_F#7v10.flac",
+    "offset": 801617688,
+    "compressed": 551045,
+    "size": 559107,
+    "method": 8,
+    "sha256": "0755d2e42d10ff0ade8e584bea03f94eb65c954dec167ea6fb5fc24239f5ec0f"
+  },
+  {
+    "path": "48khz24bit/105_A7v03.flac",
+    "offset": 806311585,
+    "compressed": 473950,
+    "size": 482016,
+    "method": 8,
+    "sha256": "1bd3965cd6f207d2bfadefc168b36eabc1b12b0365cbd002371effeaf9d6e64a"
+  },
+  {
+    "path": "48khz24bit/105_A7v07.flac",
+    "offset": 808152606,
+    "compressed": 414724,
+    "size": 422807,
+    "method": 8,
+    "sha256": "34e1a9a069af2b6a2ff44b8bd7d45abb52d18a0603b6a964134dfe4f3651becd"
+  },
+  {
+    "path": "48khz24bit/105_A7v10.flac",
+    "offset": 809419453,
+    "compressed": 413880,
+    "size": 421956,
+    "method": 8,
+    "sha256": "aae9294ba0a1f43c5e20444920f14e83534b1e246123dd64cf77a24113c2e645"
+  },
+  {
+    "path": "48khz24bit/108_C8v03.flac",
+    "offset": 812887375,
+    "compressed": 344612,
+    "size": 352716,
+    "method": 8,
+    "sha256": "920fba8724c2bdfc87bf829febc8d1617deac9724694e8582c994d582c889f4b"
+  },
+  {
+    "path": "48khz24bit/108_C8v07.flac",
+    "offset": 814324526,
+    "compressed": 408590,
+    "size": 416675,
+    "method": 8,
+    "sha256": "a24b81e951d98cff4f3de2f4737b317249fe89335b6cfe237121359881bf2e81"
+  },
+  {
+    "path": "48khz24bit/108_C8v10.flac",
+    "offset": 815596334,
+    "compressed": 403479,
+    "size": 411573,
+    "method": 8,
+    "sha256": "f936514dfefbec0c4e6d4485619ccedaed81390cfb22bb7a2f5d5380751f37f7"
+  },
+  {
+    "path": "README.orig.txt",
+    "offset": 848345418,
+    "compressed": 1103,
+    "size": 1976,
+    "method": 8,
+    "sha256": "0a452c83ef9f5e2ad778e12a2d477e705d56b5119138598ce874c5f17989c364"
+  },
+  {
+    "path": "README.txt",
+    "offset": 848346594,
+    "compressed": 9035,
+    "size": 24422,
+    "method": 8,
+    "sha256": "85bd5ce44aeb23e4ba867235d28861cd7647995a99c46f2841819c4cfe193b2f"
+  },
+  {
+    "path": "sfz_minimum/Noct-SalamanderGrandPiano_flat.sfz",
+    "offset": 848677396,
+    "compressed": 11145,
+    "size": 169949,
+    "method": 8,
+    "sha256": "c0fc738bf7491ac7a29c92756ba0b10c78a951aac1cc7c35743d8e63cff7a74a"
+  }
+]

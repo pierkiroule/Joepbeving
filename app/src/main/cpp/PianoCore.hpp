@@ -22,7 +22,7 @@ struct Sample {
  }
 };
 struct Voice {
- Sample low,high;int note=-1,channel=0;bool held=false,releasing=false,alive=false;
+ Sample sample;int note=-1,channel=0;bool held=false,releasing=false,alive=false;
  float gain=0,target=0,attack=0,release=0,coef=0,left=1,right=1,width=1;
  Stereo pole1{},pole2{};
 };
@@ -44,7 +44,10 @@ struct StereoEQ {
 };
 class PianoCore {
  std::vector<Zone> zones;
- std::array<std::array<const Zone*,128>,2> map{};
+ std::array<std::array<const Zone*,128>,3> map{};
+ struct KeyInfo {float pitch=1,trim=1;unsigned offset=0;};
+ std::array<std::array<KeyInfo,128>,3> keyInfo{};
+ unsigned bankRate=44100;
  std::array<Voice,64> voices{};
  std::array<bool,16> sustain{};std::array<float,16> soft{};
  unsigned sampleRate=48000;
@@ -57,33 +60,42 @@ class PianoCore {
  float limiter=1,releaseCoef=.999f;uint64_t dropped=0;
  static uint32_t u32(const uint8_t* p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
  static float smooth(float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);}
- void release(Voice& v,float seconds=.10f){if(v.alive){v.held=false;v.releasing=true;v.release=std::exp(-1.f/(sampleRate*seconds));}}
+ void release(Voice& v,float seconds=.16f){if(v.alive){v.held=false;v.releasing=true;v.release=std::exp(-1.f/(sampleRate*seconds));}}
  void setup(){
-  eq[0].setup(true,false,155,3.8f,.707f,sampleRate);
-  eq[1].setup(false,false,285,1.8f,.82f,sampleRate);
-  eq[2].setup(false,false,1500,-2.1f,.72f,sampleRate);
-  eq[3].setup(true,true,2800,-2.8f,.707f,sampleRate);
-  const float ms[4]={13,21,32,43};for(unsigned i=0;i<4;i++)taps[i]=std::clamp(unsigned(ms[i]*sampleRate/1000.f),1u,roomMask);
+  eq[0].setup(true,false,125,2.7f,.707f,sampleRate);
+  eq[1].setup(false,false,260,.8f,.82f,sampleRate);
+  eq[2].setup(false,false,1800,-1.7f,.72f,sampleRate);
+  eq[3].setup(true,true,3600,-2.5f,.707f,sampleRate);
+  const float ms[4]={17,29,43,59};for(unsigned i=0;i<4;i++)taps[i]=std::clamp(unsigned(ms[i]*sampleRate/1000.f),1u,roomMask);
   roomCoef=1-std::exp(-2*pi*2800.f/sampleRate);roomBassCoef=1-std::exp(-2*pi*145.f/sampleRate);
   releaseCoef=std::exp(-1.f/(sampleRate*.075f));
  }
 public:
  bool load(const uint8_t* p,size_t bytes){
-  if(bytes<12||std::memcmp(p,"OPNO",4)!=0||u32(p+4)!=2)return false;
-  uint32_t count=u32(p+8);if(count<2||count>128)return false;
-  size_t at=12;std::vector<Zone> result;result.reserve(count);std::array<std::array<bool,128>,2> covered{};
+  constexpr size_t header=16+88*3*12;
+  if(bytes<header||std::memcmp(p,"OPNO",4)!=0||u32(p+4)!=3)return false;
+  uint32_t count=u32(p+8),rate=u32(p+12);if(count!=90||rate!=44100)return false;
+  size_t at=16;std::array<std::array<KeyInfo,128>,3> keyResult{};
+  for(int n=21;n<=108;n++)for(int l=0;l<3;l++){
+   auto cents=u32(p+at),offset=u32(p+at+4),db=u32(p+at+8);at+=12;
+   if(cents>200||offset>rate/10||db>2000)return false;
+   keyResult[l][n]={std::exp2((int(cents)-100)/1200.f),std::pow(10.f,(int(db)-1000)/2000.f),offset};
+  }
+  std::vector<Zone> result;result.reserve(count);std::array<std::array<bool,128>,3> covered{};
   for(uint32_t i=0;i<count;i++){
    if(at+20>bytes)return false;
    uint32_t lo=u32(p+at),hi=u32(p+at+4),root=u32(p+at+8),layer=u32(p+at+12),n=u32(p+at+16);at+=20;
-   if(lo>hi||hi>127||root>127||layer>1||n<2||n>44100*45u||size_t(n)*4>bytes-at)return false;
-   for(uint32_t k=lo;k<=hi;k++){if(covered[layer][k])return false;covered[layer][k]=true;}
-   Zone z;z.lo=int(lo);z.hi=int(hi);z.root=int(root);z.layer=int(layer);z.pcm.resize(size_t(n)*2);float peak=0;
-   for(size_t k=0;k<z.pcm.size();k++){uint16_t raw=uint16_t(p[at+2*k])|(uint16_t(p[at+2*k+1])<<8);int v=raw<32768?int(raw):int(raw)-65536;z.pcm[k]=int16_t(v);peak=std::max(peak,std::abs(float(v))/32768.f);}
-   at+=size_t(n)*4;z.trim=std::min(4.f,.90f/std::max(.01f,peak));result.push_back(std::move(z));
+   if(lo>hi||hi>108||lo<21||root>108||root<21||layer>2||n<2||n>rate*14u||size_t(n)*4>bytes-at)return false;
+   for(uint32_t k=lo;k<=hi;k++){if(covered[layer][k]||keyResult[layer][k].offset>=n-1)return false;covered[layer][k]=true;}
+   Zone z;z.lo=int(lo);z.hi=int(hi);z.root=int(root);z.layer=int(layer);z.pcm.resize(size_t(n)*2);
+   for(size_t k=0;k<z.pcm.size();k++){uint16_t raw=uint16_t(p[at+2*k])|(uint16_t(p[at+2*k+1])<<8);int v=raw<32768?int(raw):int(raw)-65536;z.pcm[k]=int16_t(v);}
+   at+=size_t(n)*4;result.push_back(std::move(z));
   }
   if(at!=bytes)return false;
-  for(int l=0;l<2;l++)for(int n=21;n<=108;n++)if(!covered[l][n])return false;
-  reset();zones=std::move(result);for(auto& x:map)x.fill(nullptr);for(auto& z:zones)for(int n=z.lo;n<=z.hi;n++)map[z.layer][n]=&z;
+  for(int l=0;l<3;l++)for(int n=21;n<=108;n++)if(!covered[l][n])return false;
+  reset();zones=std::move(result);keyInfo=keyResult;bankRate=rate;
+  for(auto& x:map)x.fill(nullptr);
+  for(auto& z:zones)for(int n=z.lo;n<=z.hi;n++)map[z.layer][n]=&z;
   setup();return true;
  }
  bool ready()const{return !zones.empty();}
@@ -95,7 +107,7 @@ public:
  void event(int status,int a,int b){
   int command=status&0xf0,ch=status&15;if(a<0||a>127||b<0||b>127)return;
   if(command==0xb0){
-   if(a==64){bool next=b>=64;if(sustain[ch]&&!next)for(auto& v:voices)if(v.alive&&v.channel==ch&&!v.held)release(v,.16f);sustain[ch]=next;}
+   if(a==64){bool next=b>=64;if(sustain[ch]&&!next)for(auto& v:voices)if(v.alive&&v.channel==ch&&!v.held)release(v,.20f);sustain[ch]=next;}
    else if(a==67)soft[ch]=b/127.f;
    else if(a==120||a==123){for(auto& v:voices)if(v.alive&&v.channel==ch)release(v,.008f);sustain[ch]=false;}
    else if(a==121){sustain[ch]=false;soft[ch]=0;for(auto& v:voices)if(v.alive&&v.channel==ch&&!v.held)release(v,.08f);}
@@ -103,38 +115,41 @@ public:
   }
   if(command==0x80||(command==0x90&&b==0)){for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held){v.held=false;if(!sustain[ch])release(v);}return;}
   if(command!=0x90||a<21||a>108)return;
-  const Zone* lo=map[0][a];const Zone* hi=map[1][a];if(!lo||!hi)return;
+  // One natural recorded take per note. The original source already
+  // balances the layers; never blend slightly different string phases.
+  float effective=b-18.f*soft[ch];
+  int layer=effective<52?0:effective<86?1:2;
+  const Zone* zone=map[layer][a];if(!zone)return;
   for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held)release(v,.025f);
   Voice* v=nullptr;for(auto& x:voices)if(!x.alive){v=&x;break;}
   if(!v){for(auto& x:voices)if(x.releasing&&x.gain<.00015f){v=&x;break;}}
   if(!v){++dropped;return;}
-  float vel=b/127.f,position=std::clamp((a-64)/43.f,-1.f,1.f)*(a<48?.19f:.37f);
-  // Two real recordings, progressively crossfaded only in the transition.
-  // Most played notes use exactly one sample, and the actual soft recording
-  // carries the felt-like attack. No artificial detuned double is introduced.
-  float hard=smooth((b-70.f-12.f*soft[ch])/26.f);
+  float vel=b/127.f,position=std::clamp((a-64)/43.f,-1.f,1.f)*(a<48?.12f:.22f);
+  const auto& tuning=keyInfo[layer][a];
   float fundamental=440.f*std::exp2((a-69)/12.f);
-  float hz=std::max(fundamental*1.65f,(1450.f+vel*3750.f)*(1.f-.26f*soft[ch]));
+  // Noct already supplies a gentle harmonic profile. Apply a restrained
+  // dynamic felt voicing without artificially detuning or stretching it.
+  float hz=std::max(fundamental*2.15f,(2500.f+vel*2900.f)*(1.f-.23f*soft[ch]));
   *v={};v->note=a;v->channel=ch;v->held=true;v->alive=true;
-  if(hard<1)v->low={lo,0,44100.0/sampleRate*std::exp2((a-lo->root)/12.0),std::sqrt(1-hard)};
-  if(hard>0)v->high={hi,0,44100.0/sampleRate*std::exp2((a-hi->root)/12.0),std::sqrt(hard)};
-  v->target=.48f*std::pow(vel,1.35f)*(1.f-.24f*soft[ch]);
-  v->attack=v->target/(sampleRate*(.004f+.0035f*(1-vel)));
+  v->sample={zone,double(tuning.offset),double(bankRate)/sampleRate*std::exp2((a-zone->root)/12.0)*tuning.pitch,tuning.trim};
+  v->target=.60f*std::pow(vel,1.18f)*(1.f-.24f*soft[ch]);
+  v->attack=v->target/(sampleRate*(.003f+.002f*(1-vel)));
   v->coef=1-std::exp(-2*pi*hz/sampleRate);
   v->left=std::cos((position+1)*pi/4)*1.41421356f;v->right=std::sin((position+1)*pi/4)*1.41421356f;
-  v->width=.35f+.48f*smooth((a-33)/36.f);
+  v->width=.58f+.30f*smooth((a-33)/36.f);
  }
  void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);}
  void render(float* out,int frames){
   for(int i=0;i<frames;i++){
    Stereo x{};
    for(auto& v:voices){if(!v.alive)continue;
-    Stereo a=v.low.next(),b=v.high.next();if(!v.low.zone&&!v.high.zone){v={};continue;}
+    Stereo a=v.sample.next();if(!v.sample.zone){v={};continue;}
     if(v.releasing)v.gain*=v.release;else v.gain=std::min(v.target,v.gain+v.attack);
     if(v.releasing&&v.gain<.00008f){v={};continue;}
-    v.pole1.l+=v.coef*(a.l+b.l-v.pole1.l);v.pole1.r+=v.coef*(a.r+b.r-v.pole1.r);
+    v.pole1.l+=v.coef*(a.l-v.pole1.l);v.pole1.r+=v.coef*(a.r-v.pole1.r);
     v.pole2.l+=v.coef*(v.pole1.l-v.pole2.l);v.pole2.r+=v.coef*(v.pole1.r-v.pole2.r);
-    float mid=.5f*(v.pole2.l+v.pole2.r),side=.5f*(v.pole2.l-v.pole2.r)*v.width;
+    float l=.72f*v.pole1.l+.28f*v.pole2.l,r=.72f*v.pole1.r+.28f*v.pole2.r;
+    float mid=.5f*(l+r),side=.5f*(l-r)*v.width;
     x.l+=(mid+side)*v.gain*v.left;x.r+=(mid-side)*v.gain*v.right;
    }
    for(auto& f:eq)x=f.process(x);
@@ -144,8 +159,8 @@ public:
    roomBass.l+=roomBassCoef*(roomTone.l-roomBass.l);roomBass.r+=roomBassCoef*(roomTone.r-roomBass.r);
    room[roomCursor]={roomTone.l-roomBass.l,roomTone.r-roomBass.r};
    const auto a=room[(roomCursor-taps[0])&roomMask],b=room[(roomCursor-taps[1])&roomMask],c=room[(roomCursor-taps[2])&roomMask],d=room[(roomCursor-taps[3])&roomMask];
-   x.l+=.10f*a.l+.065f*b.r+.035f*c.l+.028f*d.r;
-   x.r+=.10f*b.r+.065f*a.l+.035f*d.r+.028f*c.l;roomCursor=(roomCursor+1)&roomMask;
+   x.l+=.065f*a.l+.036f*b.r+.022f*c.l+.018f*d.r;
+   x.r+=.065f*b.r+.036f*a.l+.022f*d.r+.018f*c.l;roomCursor=(roomCursor+1)&roomMask;
    // Same verified stereo-linked 64-frame lookahead as the prototype.
    const Stereo old=delay[cursor];float peak=std::max(std::abs(x.l),std::abs(x.r));
    for(const auto& z:delay)peak=std::max(peak,std::max(std::abs(z.l),std::abs(z.r)));

@@ -1,5 +1,6 @@
-Upright Piano KW, FreePats, CC0 1.0, complete stereo bank, version 2022-02-21.
-Recorded by Gonzalo and Roberto in January 2017, courtesy of Inma Martínez de Miguel.
-https://github.com/freepats/upright-piano-KW
-https://creativecommons.org/publicdomain/zero/1.0/
-66 real stereo recordings in two dynamics; felt-like voicing and early reflections are native DSP. Not a recording of the Schimmel owned by Joep Beving.
+Noct-Salamander Grand Piano V6.3, Chisato Yamauchi, remaster of Salamander Grand Piano by Alexander Holm (Yamaha C5). Tuning: Hiroharu Narikawa.
+Sources: https://www.ir.isas.jaxa.jp/~cyamauch/AccurateSalamander/
+https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
+License: Creative Commons Attribution 3.0 Unported, https://creativecommons.org/licenses/by/3.0/
+O•° modifications: select 90 recordings in layers 3,7,10; convert to 44.1 kHz stereo 16-bit; shorten very long samples with fades; retain individual key tuning, offsets and volume adjustments; MIDI velocity mapping, felt-like filter, stereo voicing, early reflections and limiter.
+Not an actual felt-piano recording or a recording of the instrument owned by Joep Beving.

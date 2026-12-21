@@ -17,14 +17,23 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
-      - name: Prepare CC0 piano bank
+      - name: Cache the pinned PCM bank
+        id: piano-bank
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/piano.bin
+          key: ${{ runner.os }}-noct-bank-${{ hashFiles('scripts/bank.py', 'scripts/noct-manifest.json') }}
+      - name: Prepare licensed Noct piano bank
+        if: steps.piano-bank.outputs.cache-hit != 'true'
         run: |
-          command -v 7z >/dev/null && command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y p7zip-full ffmpeg)
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
           python3 scripts/bank.py
       - name: Verify native DSP
         run: |
           g++ -std=c++17 -O2 tests/core_test.cpp -o /tmp/core-test
           /tmp/core-test app/src/main/assets/piano.bin
+          g++ -std=c++17 -O2 tests/demo_test.cpp -o /tmp/demo-test
+          /tmp/demo-test app/src/main/assets/piano.bin
       - name: Compile Android APK
         run: gradle :app:assembleDebug --no-daemon
         env:
@@ -45,4 +54,4 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           tag="test-${GITHUB_RUN_NUMBER}"
-          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "O•° · Prototype Android ${GITHUB_RUN_NUMBER}" --notes "O•° : banque stéréo CC0 complète, 2 vélocités, son feutré. Android 10+. Tests audio natifs. Signature de test : une réinstallation peut être nécessaire au prochain APK." O-Piano-sensible.apk SHA256SUMS
+          gh release create "$tag" --target "$GITHUB_SHA" --prerelease --title "O•° · Prototype Android ${GITHUB_RUN_NUMBER}" --notes "O•° : Noct-Salamander CC BY 3.0, 3 vélocités, accordage individuel, couleur douce. Démo native de 29 s sur USB-audio ou téléphone, sans MIDI. Android 10+. Tests audio natifs. Signature de test : une réinstallation peut être nécessaire au prochain APK." O-Piano-sensible.apk SHA256SUMS

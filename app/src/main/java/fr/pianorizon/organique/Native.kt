@@ -9,5 +9,7 @@ object Native {
     external fun stop()
     external fun event(status: Int, a: Int, b: Int)
     external fun panic()
+    external fun startDemo(): Boolean
+    external fun stopDemo()
     external fun stats(): IntArray
 }
