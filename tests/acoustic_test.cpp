@@ -193,22 +193,32 @@ int main(int argc,char** argv){
 
  // ---- 3. Felt voicing ----------------------------------------------------
  {
+  // The felt speaks on two timescales at once and both have to be checked. Its
+  // surface glistens: the fibres brush the string and leave a short bright
+  // sheen, so the first moments of a felted note keep most of the open piano's
+  // top. Its body is dark: a second later the same note has lost far more top
+  // than the open piano has. Judging the whole note at once averages the two
+  // into "the felt is darker", which is the half of the story that made a
+  // felted piano sound dead.
   auto voicing=[&](int felt){
    p.setTone((organique::defaultTone&~127u)|unsigned(felt));
-   p.reset();p.event(0x90,60,80);
-   auto c=record(p,[](int){},24);
-   const auto b=bands(c.audio);
-   return std::array<double,2>{b.high/std::max(1e-12,b.total),double(c.peak)};
+   p.reset();p.event(0x90,60,45);
+   auto c=record(p,[](int){},240);
+   const size_t attackEnd=128*96,bodyStart=600*96;
+   const auto attack=bands(std::vector<float>(c.audio.begin(),c.audio.begin()+attackEnd));
+   const auto body=bands(std::vector<float>(c.audio.begin()+bodyStart,c.audio.end()));
+   return std::array<double,3>{attack.high/std::max(1e-12,attack.total),
+                               body.high/std::max(1e-12,body.total),double(c.peak)};
   };
   const auto open=voicing(0),natural=voicing(50),felt=voicing(100);
-  // 50 is neutral; above it the felt pole takes over, below it the piano
-  // opens up slightly. Felt must be clearly darker and softer, never brighter.
-  assert(open[0]>=natural[0]);
-  assert(natural[0]>felt[0]*1.35);
-  assert(open[1]>felt[1]*1.15);
+  assert(open[0]>=natural[0]);       // 50 stays the neutral point
+  assert(felt[0]>open[0]*.75);       // the surface keeps its glisten
+  assert(felt[1]<open[1]*.60);       // the body is unmistakably felted
+  assert(open[2]>felt[2]*1.15);      // and the attack stays softer
   p.setTone(organique::defaultTone);
-  std::cout<<"Felt: high-band share "<<open[0]<<" -> "<<natural[0]<<" -> "<<felt[0]
-           <<", attack "<<open[1]<<" -> "<<felt[1]<<"\n";
+  std::cout<<"Felt: attack top "<<open[0]<<" -> "<<natural[0]<<" -> "<<felt[0]
+           <<", body top "<<open[1]<<" -> "<<natural[1]<<" -> "<<felt[1]
+           <<", attack peak "<<open[2]<<" -> "<<felt[2]<<"\n";
  }
 
  // ---- 4. Action noise ---------------------------------------------------

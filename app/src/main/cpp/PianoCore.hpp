@@ -50,6 +50,8 @@ struct Voice {
  float coefTarget=0,coefGlide=1,hz=0;
  int velocity=0;uint64_t began=0;
  Stereo pole1{},pole2{},pole3{};
+ // Bright sheen of the felt surface, with its own short envelope.
+ float sheenEnv=0,sheenDecay=0,sheenGain=0;
  float partnerGain=0,partnerInc=0,partnerMax=1;
  double baseStep=1,partnerStep=1;
  float drift=1,driftTarget=1,partnerDrift=1,partnerDriftTarget=1;
@@ -379,6 +381,8 @@ public:
   v->coef=v->coefTarget=1-std::exp(-2*pi*hz/sampleRate);
   v->coefGlide=1.f;
   v->feltStage=felt.cutoff<.98f;
+  const auto sheen=sheenResponse(feltAmount(feltDarken,vel/127.f),float(sampleRate));
+  v->sheenGain=sheen.gain;v->sheenDecay=sheen.decay;v->sheenEnv=1.f;
   v->coef3=1-std::exp(-2*pi*std::min(sampleRate*.45f,hz*felt.cutoff)/sampleRate);
   v->left=std::cos((position+1)*pi/4)*1.41421356f;v->right=std::sin((position+1)*pi/4)*1.41421356f;
   v->width=.55f+(.32f+.20f*depth)*smooth((a-33)/36.f);
@@ -421,6 +425,15 @@ public:
     // Felt is one extra pole, so the rolloff steepens with the voicing
     // instead of just losing level.
     if(v.feltStage){v.pole3.l+=v.coef3*(l-v.pole3.l);v.pole3.r+=v.coef3*(r-v.pole3.r);l=v.pole3.l;r=v.pole3.r;}
+    // The felt surface keeps the top the pole just removed, for a moment only.
+    // Taken as the complement of what was removed, not as a band of the raw
+    // sample: a band fights the phase of the felt's own residual and ends up
+    // darkening the note. Added before the gain, so it follows the note's
+    // attack and dies with its release.
+    if(v.sheenGain>0){
+     l+=(a.l-l)*v.sheenEnv*v.sheenGain;r+=(a.r-r)*v.sheenEnv*v.sheenGain;
+     v.sheenEnv*=v.sheenDecay;
+    }
     float mid=.5f*(l+r),side=.5f*(l-r)*v.width;
     const float left=(mid+side)*v.gain*v.left,right=(mid-side)*v.gain*v.right;
     x.l+=left;x.r+=right;send.l+=left*v.roomSend;send.r+=right*v.roomSend;
