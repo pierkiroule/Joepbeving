@@ -41,6 +41,8 @@ jobs:
           python3 scripts/mechanics.py
       - name: Verify native DSP
         run: |
+          g++ -std=c++17 -O2 tests/milieu_test.cpp -o /tmp/milieu-test
+          /tmp/milieu-test app/src/main/assets/milieu.bin
           g++ -std=c++17 -O2 tests/core_test.cpp -o /tmp/core-test
           /tmp/core-test app/src/main/assets/piano.bin
           g++ -std=c++17 -O2 tests/demo_test.cpp -o /tmp/demo-test

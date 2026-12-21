@@ -17,6 +17,7 @@ struct Stereo {float l=0,r=0;};
 #include "Resonance.hpp"
 #include "Room.hpp"
 #include "Ambience.hpp"
+#include "Milieu.hpp"
 namespace organique {
 struct Zone {int lo=0,hi=0,root=0,layer=0; std::vector<int16_t> pcm;float trim=1;};
 struct Sample {
@@ -165,6 +166,7 @@ class PianoCore {
  std::array<StereoEQ,4> eq{};
  Room hall;
  Ambience ambience;
+ Milieu milieu;
  float stage=.55f;bool roomMuted=false;
  // Pre-delay and four discrete early reflections. The room answers after the
  // direct sound instead of with it: no delayed copy of the dry signal is ever
@@ -239,6 +241,7 @@ class PianoCore {
   eq[3].setup(true,true,4200,-1.2f,.707f,sampleRate);
   hall.setRate(sampleRate);
   ambience.setRate(sampleRate);
+  milieu.setRate(sampleRate);
   preTap=std::clamp(unsigned(.011f*sampleRate),1u,preMask/2);
   const float early[4]={.004f,.007f,.012f,.019f};
   for(unsigned i=0;i<4;i++)earlyTap[i]=std::clamp(preTap+unsigned(early[i]*sampleRate),1u,preMask);
@@ -310,6 +313,11 @@ public:
   if(next.texture!=sound.texture||next.textureAmount==0)grain.decay=.97f;
   sound=next;soundCode=code;mechanics.setLevel(sound.mechanics/66.f);updateResonance();
  }
+ bool loadMilieu(const uint8_t* p,size_t n){return milieu.loadFactory(p,n);}
+ bool loadPersonal(const uint8_t* p,size_t n){return milieu.loadPersonal(p,n);}
+ void setMilieu(uint32_t code){milieu.set(code);}
+ unsigned milieuGrains()const{return milieu.generated();}
+ unsigned milieuCount()const{return milieu.factoryCount();}
  void setAmbience(uint32_t code){ambienceCode=code;ambience.set(code);}
  unsigned resonanceLines()const{return sympathetic.active();}
  float resonanceLevel()const{return sympathetic.level();}
@@ -324,10 +332,10 @@ public:
  std::unique_ptr<PianoCore> studioCopy()const {
   if(!ready())return {};
   auto p=std::make_unique<PianoCore>();p->zones=zones;p->map=map;p->keyInfo=keyInfo;p->bankRate=bankRate;
-  p->voiceLimit=128;p->studio=true;p->mechanics.shareFrom(mechanics);p->setRate(48000);return p;
+  p->voiceLimit=128;p->studio=true;p->mechanics.shareFrom(mechanics);p->milieu.shareFactory(milieu);p->setRate(48000);return p;
  }
  void setRate(unsigned rate){sampleRate=std::clamp(rate,8000u,192000u);setup();reset();mechanics.setRate(sampleRate,studio);}
- void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;hall.clear();hall.setDepth(sound.depth/100.f);pre.fill({});preCursor=0;stage=sound.depth/100.f;roomMuted=false;ambience.clear();ambience.mute(false);sympathetic.clear();resActive=false;for(auto& f:eq)f.clear();}
+ void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;hall.clear();hall.setDepth(sound.depth/100.f);pre.fill({});preCursor=0;stage=sound.depth/100.f;roomMuted=false;ambience.clear();ambience.mute(false);milieu.clear();sympathetic.clear();resActive=false;for(auto& f:eq)f.clear();}
  unsigned active()const{unsigned n=0;for(auto& v:voices)if(v.alive)n++;return n;}
  uint64_t lost()const{return dropped;}
  void event(int status,int a,int b){
@@ -340,7 +348,7 @@ public:
     sustain[ch]=next;updateResonance();
    }
    else if(a==67)soft[ch]=b/127.f;
-   else if(a==120||a==123){for(auto& v:voices)if(v.alive&&v.channel==ch)release(v,.008f);sustain[ch]=false;pedal[ch]=0;mechanics.clearChannel(ch);fadeParticles(ch);}
+   else if(a==120||a==123){milieu.panic();for(auto& v:voices)if(v.alive&&v.channel==ch)release(v,.008f);sustain[ch]=false;pedal[ch]=0;mechanics.clearChannel(ch);fadeParticles(ch);}
    else if(a==121){sustain[ch]=false;soft[ch]=0;pedal[ch]=0;mechanics.clearChannel(ch);for(auto& v:voices)if(v.alive&&v.channel==ch&&!v.held)release(v,.08f);}
    return;
   }
@@ -354,7 +362,7 @@ public:
   const int layer=primaryLayer(effective,(random()-.5f)*3.f);
   const Zone* zone=map[layer][a];if(!zone)return;
   const Felt felt=feltFor(vel);
-  mechanics.noteOn(ch,a,b,felt.tilt);startGrain(b);
+  mechanics.noteOn(ch,a,b,felt.tilt);startGrain(b);milieu.note(a,b);
   for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held)release(v,.025f);
   Voice* v=nullptr;for(unsigned i=0;i<voiceLimit;i++)if(!voices[i].alive){v=&voices[i];break;}
   if(!v){for(unsigned i=0;i<voiceLimit;i++)if(voices[i].releasing&&voices[i].gain<.00015f){v=&voices[i];break;}}
@@ -403,7 +411,7 @@ public:
   }
   updateResonance();
  }
- void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;roomMuted=true;hall.panic();ambience.mute(true);sympathetic.panic();pre.fill({});resActive=false;}
+ void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;roomMuted=true;hall.panic();ambience.mute(true);milieu.panic();sympathetic.panic();pre.fill({});resActive=false;}
  void render(float* out,int frames){
   for(int i=0;i<frames;i++){
    ++playedFrames;Stereo x{},send{};
@@ -452,6 +460,8 @@ public:
    // stays anchored and mono compatibility is preserved.
    stage+=.001f*(sound.depth/100.f-stage);
    hall.setDepth(stage);
+   const Stereo living=milieu.process(std::max(std::abs(x.l),std::abs(x.r)),tuningHz,studio);
+   x.l+=living.l;x.r+=living.r;send.l+=living.l*.65f;send.r+=living.r*.65f;
    pre[preCursor]=send;
    const Stereo preOut=pre[(preCursor-preTap)&preMask];
    const Stereo er0=pre[(preCursor-earlyTap[0])&preMask],er1=pre[(preCursor-earlyTap[1])&preMask];

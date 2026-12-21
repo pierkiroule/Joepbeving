@@ -14,7 +14,7 @@ data class TakeTag(val us: Long, val code: Int)
 data class Take(
     val id:String, var title:String, val created:Long, val duration:Long,
     val events:LongArray, val tags:MutableList<TakeTag> = mutableListOf(),
-    var revision:Int=0, var masteredRevision:Int=-1, var metrics:DoubleArray?=null, var sound:Int=SoundSettings.DEFAULT, var tuningHz:Int=440, var tone:Int=SoundSettings.DEFAULT_TONE, var ambience:Int=SoundSettings.DEFAULT_AMBIENCE
+    var revision:Int=0, var masteredRevision:Int=-1, var metrics:DoubleArray?=null, var sound:Int=SoundSettings.DEFAULT, var tuningHz:Int=440, var tone:Int=SoundSettings.DEFAULT_TONE, var ambience:Int=SoundSettings.DEFAULT_AMBIENCE, var milieu:Int=0, var personal:ByteArray=ByteArray(0)
 )
 object TakeStore {
     const val maxDuration=900_000_000L
@@ -30,7 +30,8 @@ object TakeStore {
     fun serialize(t:Take):String{
         val a=JSONArray();for(v in t.events)a.put(v)
         val tags=JSONArray();for(v in t.tags)tags.put(JSONArray().put(v.us).put(v.code))
-        val r=JSONObject().put("format","O-Piano-1").put("id",t.id).put("title",t.title).put("created",t.created).put("duration",t.duration).put("events",a).put("tags",tags).put("sound",t.sound).put("tuningHz",t.tuningHz).put("tone",t.tone).put("ambience",t.ambience).put("revision",t.revision).put("masteredRevision",t.masteredRevision)
+        val r=JSONObject().put("format","O-Piano-1").put("id",t.id).put("title",t.title).put("created",t.created).put("duration",t.duration).put("events",a).put("tags",tags).put("sound",t.sound).put("tuningHz",t.tuningHz).put("tone",t.tone).put("ambience",t.ambience).put("milieu",t.milieu).put("revision",t.revision).put("masteredRevision",t.masteredRevision)
+        if(t.personal.isNotEmpty())r.put("personalGrains",android.util.Base64.encodeToString(t.personal,android.util.Base64.NO_WRAP))
         t.metrics?.let { val m=JSONArray();for(x in it)m.put(x);r.put("metrics",m) }
         return r.toString()
     }
@@ -54,6 +55,10 @@ object TakeStore {
         result.tuningHz=j.optInt("tuningHz",440).coerceIn(415,455)
         result.tone=SoundSettings.sanitizeTone(j.optInt("tone",SoundSettings.DEFAULT_TONE))
         result.ambience=SoundSettings.sanitizeAmbience(j.optInt("ambience",SoundSettings.DEFAULT_AMBIENCE))
+        result.milieu=MilieuSettings.sanitize(j.optInt("milieu",0))
+        val personal=j.optString("personalGrains","");require(personal.length<=MilieuSettings.MAX_BYTES*2)
+        result.personal=if(personal.isBlank())ByteArray(0) else android.util.Base64.decode(personal,android.util.Base64.DEFAULT)
+        require(MilieuSettings.valid(result.personal))
         if(!isImport){result.masteredRevision=j.optInt("masteredRevision",-1);val m=j.optJSONArray("metrics");if(m!=null&&m.length()==5)result.metrics=DoubleArray(5){m.getDouble(it)}}
         return result
     }

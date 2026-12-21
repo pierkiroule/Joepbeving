@@ -1,0 +1,258 @@
+{
+  "mirror": "https://github.com/BrenoBertucci/Terrarium/tree/aadc04b5cba78c555f367887a6ecfddae8224f93/assets/audio",
+  "rate": 16000,
+  "grains": [
+    {
+      "category": 0,
+      "file": "grass.ogg",
+      "offset_sec": 0.0,
+      "duration_sec": 0.16,
+      "author": "Fantozzi",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/fantozzis-footsteps-grasssand-stone"
+    },
+    {
+      "category": 0,
+      "file": "grass.ogg",
+      "offset_sec": 0.16,
+      "duration_sec": 0.16,
+      "author": "Fantozzi",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/fantozzis-footsteps-grasssand-stone"
+    },
+    {
+      "category": 0,
+      "file": "forest.ogg",
+      "offset_sec": 2.405,
+      "duration_sec": 0.26,
+      "author": "TinyWorlds",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/forest-ambience"
+    },
+    {
+      "category": 0,
+      "file": "forest.ogg",
+      "offset_sec": 21.515,
+      "duration_sec": 0.26,
+      "author": "TinyWorlds",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/forest-ambience"
+    },
+    {
+      "category": 0,
+      "file": "forest.ogg",
+      "offset_sec": 24.57,
+      "duration_sec": 0.26,
+      "author": "TinyWorlds",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/forest-ambience"
+    },
+    {
+      "category": 0,
+      "file": "forest.ogg",
+      "offset_sec": 26.845,
+      "duration_sec": 0.26,
+      "author": "TinyWorlds",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/forest-ambience"
+    },
+    {
+      "category": 1,
+      "file": "birds.ogg",
+      "offset_sec": 3.85,
+      "duration_sec": 0.28,
+      "author": "isaiah658",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/ambient-bird-sounds"
+    },
+    {
+      "category": 1,
+      "file": "birds.ogg",
+      "offset_sec": 11.48,
+      "duration_sec": 0.28,
+      "author": "isaiah658",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/ambient-bird-sounds"
+    },
+    {
+      "category": 1,
+      "file": "birds.ogg",
+      "offset_sec": 14.91,
+      "duration_sec": 0.28,
+      "author": "isaiah658",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/ambient-bird-sounds"
+    },
+    {
+      "category": 1,
+      "file": "birds.ogg",
+      "offset_sec": 16.31,
+      "duration_sec": 0.28,
+      "author": "isaiah658",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/ambient-bird-sounds"
+    },
+    {
+      "category": 1,
+      "file": "birds.ogg",
+      "offset_sec": 25.41,
+      "duration_sec": 0.28,
+      "author": "isaiah658",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/ambient-bird-sounds"
+    },
+    {
+      "category": 1,
+      "file": "cicadas.ogg",
+      "offset_sec": 1.4,
+      "duration_sec": 0.2,
+      "author": "Siobhan Leachman",
+      "license": "CC0-1.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Chorus_Cicada_singing.ogg"
+    },
+    {
+      "category": 1,
+      "file": "cicadas.ogg",
+      "offset_sec": 1.75,
+      "duration_sec": 0.2,
+      "author": "Siobhan Leachman",
+      "license": "CC0-1.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Chorus_Cicada_singing.ogg"
+    },
+    {
+      "category": 1,
+      "file": "cicadas.ogg",
+      "offset_sec": 1.95,
+      "duration_sec": 0.2,
+      "author": "Siobhan Leachman",
+      "license": "CC0-1.0",
+      "source": "https://commons.wikimedia.org/wiki/File:Chorus_Cicada_singing.ogg"
+    },
+    {
+      "category": 2,
+      "file": "rain.ogg",
+      "offset_sec": 13.905,
+      "duration_sec": 0.27,
+      "author": "Ylmir",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/rain-loopable"
+    },
+    {
+      "category": 2,
+      "file": "rain.ogg",
+      "offset_sec": 14.175,
+      "duration_sec": 0.27,
+      "author": "Ylmir",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/rain-loopable"
+    },
+    {
+      "category": 2,
+      "file": "rain.ogg",
+      "offset_sec": 15.7275,
+      "duration_sec": 0.27,
+      "author": "Ylmir",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/rain-loopable"
+    },
+    {
+      "category": 2,
+      "file": "rain.ogg",
+      "offset_sec": 17.685,
+      "duration_sec": 0.27,
+      "author": "Ylmir",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/rain-loopable"
+    },
+    {
+      "category": 2,
+      "file": "rain.ogg",
+      "offset_sec": 20.7225,
+      "duration_sec": 0.27,
+      "author": "Ylmir",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/rain-loopable"
+    },
+    {
+      "category": 2,
+      "file": "waves.ogg",
+      "offset_sec": 3.23,
+      "duration_sec": 0.34,
+      "author": "RandomMind",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/sea-and-river-wave-sounds"
+    },
+    {
+      "category": 2,
+      "file": "waves.ogg",
+      "offset_sec": 3.57,
+      "duration_sec": 0.34,
+      "author": "RandomMind",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/sea-and-river-wave-sounds"
+    },
+    {
+      "category": 2,
+      "file": "waves.ogg",
+      "offset_sec": 8.415,
+      "duration_sec": 0.34,
+      "author": "RandomMind",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/sea-and-river-wave-sounds"
+    },
+    {
+      "category": 3,
+      "file": "fire.ogg",
+      "offset_sec": 1.65,
+      "duration_sec": 0.22,
+      "author": "PagDev",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/fireplace-sound-loop"
+    },
+    {
+      "category": 3,
+      "file": "fire.ogg",
+      "offset_sec": 12.76,
+      "duration_sec": 0.22,
+      "author": "PagDev",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/fireplace-sound-loop"
+    },
+    {
+      "category": 3,
+      "file": "fire.ogg",
+      "offset_sec": 15.51,
+      "duration_sec": 0.22,
+      "author": "PagDev",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/fireplace-sound-loop"
+    },
+    {
+      "category": 3,
+      "file": "fire.ogg",
+      "offset_sec": 17.05,
+      "duration_sec": 0.22,
+      "author": "PagDev",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/fireplace-sound-loop"
+    },
+    {
+      "category": 3,
+      "file": "fire.ogg",
+      "offset_sec": 21.175,
+      "duration_sec": 0.22,
+      "author": "PagDev",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/fireplace-sound-loop"
+    },
+    {
+      "category": 3,
+      "file": "fire.ogg",
+      "offset_sec": 27.61,
+      "duration_sec": 0.22,
+      "author": "PagDev",
+      "license": "CC0-1.0",
+      "source": "https://opengameart.org/content/fireplace-sound-loop"
+    }
+  ]
+}

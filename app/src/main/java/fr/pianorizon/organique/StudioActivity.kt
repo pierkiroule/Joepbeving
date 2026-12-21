@@ -140,6 +140,14 @@ class StudioActivity:Activity() {
                 }){v,newTone,newAmbience->draft=v;draftTone=newTone;draftAmbience=newAmbience}
             }
         },8)
+        add(button("Milieu vivant •°"){
+            if(!rendering)MilieuSettings.open(this,t.milieu,t.personal,{code->
+                if(t.milieu!=code){t.milieu=code;t.revision++
+                    runCatching{TakeStore.save(this,t)}.onFailure{Toast.makeText(this,"Sauvegarde impossible.",Toast.LENGTH_SHORT).show()}
+                    updateProject()
+                }
+            })
+        },8)
         tuningButton=button("Diapason · La ${t.tuningHz} Hz"){
             if(!rendering)TuningSettings.open(this,t.tuningHz){hz->
                 if(hz!=t.tuningHz){
@@ -225,7 +233,7 @@ class StudioActivity:Activity() {
                 require(Native.load(ctx.assets)){"Banque de piano indisponible."}
                 val seconds=t.duration/1e6+4
                 require(d.usableSpace>(seconds*48000*18).toLong()+24_000_000){"Espace de stockage insuffisant."}
-                val metrics=Native.produce(t.events,t.duration,tags,t.sound,t.tuningHz,t.tone,t.ambience,base)?:error("Le calcul du master a échoué.")
+                val metrics=Native.produce(t.events,t.duration,tags,t.sound,t.tuningHz,t.tone,t.ambience,t.milieu,t.personal,base)?:error("Le calcul du master a échoué.")
                 for(suffix in listOf(".wav","-preview.wav",".peaks")){
                     val from=File(base+suffix);require(from.isFile&&from.length()>0)
                     Files.move(from.toPath(),File(d,"master-"+revision+suffix).toPath(),StandardCopyOption.REPLACE_EXISTING)

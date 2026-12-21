@@ -1,6 +1,9 @@
 package fr.pianorizon.organique
 
 import android.app.Activity
+import android.app.AlertDialog
+import android.Manifest
+import android.content.pm.PackageManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -42,6 +45,15 @@ class MainActivity : Activity() {
     private lateinit var studio: Button
     private lateinit var palette: Button
     private lateinit var tune: Button
+    private lateinit var milieuButton: Button
+    private var milieu=MilieuSettings.DEFAULT
+    private var personal=ByteArray(0)
+    private var takeMilieu=0
+    private var takePersonal=ByteArray(0)
+    @Volatile private var captureCancelled=false
+    private var capturing=false
+    @Volatile private var captureSerial=0
+    private var captureDialog:AlertDialog?=null
     private var tuningHz=432
     private var takeTuningHz=432
     private var sound=SoundSettings.DEFAULT
@@ -81,7 +93,7 @@ class MainActivity : Activity() {
     }
     private val midiCallback = object : MidiManager.DeviceCallback() {
         override fun onDeviceAdded(info: MidiDeviceInfo) {
-            if (started && device == null && !busy && info.type == MidiDeviceInfo.TYPE_USB) connectMidi()
+            if (started && device == null && !busy && !capturing && info.type == MidiDeviceInfo.TYPE_USB) connectMidi()
         }
         override fun onDeviceRemoved(info: MidiDeviceInfo) {
             if (device?.info?.id == info.id) {
@@ -101,13 +113,15 @@ class MainActivity : Activity() {
         tone=SoundSettings.readTone(this)
         ambience=SoundSettings.readAmbience(this)
         tuningHz=TuningSettings.read(this)
+        milieu=MilieuSettings.read(this);personal=MilieuSettings.load(this)
+        if(personal.isEmpty())milieu=milieu and MilieuSettings.PERSONAL.inv()
         createUi()
         Thread {
             val ok = runCatching { Native.load(assets) }.getOrDefault(false)
             ui.post {
                 if (isFinishing || isDestroyed) return@post
                 loaded = ok; busy = false
-                if(ok){Native.setSound(sound);Native.setTuning(tuningHz);Native.setTone(tone);Native.setAmbience(ambience)}
+                if(ok){Native.setSound(sound);Native.setTuning(tuningHz);Native.setTone(tone);Native.setAmbience(ambience);Native.setMilieu(milieu);if(!Native.loadPersonal(personal)){personal=ByteArray(0);milieu=milieu and MilieuSettings.PERSONAL.inv();Native.setMilieu(milieu)}}
                 status.text = if (ok) "Écoute O•° ou branche ton piano en USB." else "La banque piano est introuvable ou invalide."
                 updateButtons()
                 if (started && ok && usbMidi() != null) connectMidi()
@@ -122,6 +136,7 @@ class MainActivity : Activity() {
         if (loaded && usbMidi() != null && device == null) connectMidi()
     }
     override fun onStop() {
+        captureCancelled=true;captureSerial++;capturing=false;captureDialog?.dismiss();captureDialog=null
         finishRecording(false);started = false; cancelPreview(); ui.removeCallbacks(refresh)
         audio.unregisterAudioDeviceCallback(audioCallback); midi?.unregisterDeviceCallback(midiCallback)
         disconnectMidi(true); if (loaded) Native.stop(); preferredRoute = 0
@@ -153,6 +168,7 @@ class MainActivity : Activity() {
                 Native.setSound(value);Native.setTone(tone);Native.setAmbience(newAmbience)
             }
         };add(palette,10)
+        milieuButton=button("Milieu vivant •°") { openMilieu() };add(milieuButton,10)
         tune=button("Diapason · La $tuningHz Hz"){
             TuningSettings.open(this,tuningHz){hz->
                 tuningHz=hz;TuningSettings.save(this,hz);Native.setTuning(hz);tune.text="Diapason · La $hz Hz"
@@ -165,6 +181,61 @@ class MainActivity : Activity() {
         metrics = label("Diagnostic en attente",13f,muted).apply { gravity = Gravity.START; typeface = Typeface.MONOSPACE; setPadding(dp(16),dp(16),dp(16),dp(16)); background = GradientDrawable().apply { setColor(Color.parseColor("#211D1A")); cornerRadius = dp(15).toFloat() } }; add(metrics,16)
         add(label("Le délai affiché n'est pas la latence acoustique totale. Sur le CLP-825, après un débranchement inattendu : DEMO/SONG + PIANO/VOICE, puis B3 pour réactiver Local Control si nécessaire.",12f,muted),0)
         scroll.addView(col);setContentView(scroll);busy=true;updateButtons()
+    }
+    private fun openMilieu(){
+        if(!loaded||busy||capturing||recorder.isRunning())return
+        MilieuSettings.open(this,milieu,personal,{value->
+            milieu=value;MilieuSettings.save(this,value);Native.setMilieu(value);updateButtons()
+        },{requestCapture()},{replacePersonal(ByteArray(0));openMilieu()})
+    }
+    private fun requestCapture(){
+        if(checkSelfPermission(Manifest.permission.RECORD_AUDIO)==PackageManager.PERMISSION_GRANTED)beginCapture()
+        else requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO),91)
+    }
+    override fun onRequestPermissionsResult(requestCode:Int,permissions:Array<out String>,grantResults:IntArray){
+        super.onRequestPermissionsResult(requestCode,permissions,grantResults)
+        if(requestCode==91&&started){
+            if(grantResults.firstOrNull()==PackageManager.PERMISSION_GRANTED)beginCapture()
+            else {status.text="Micro non autorisé. Les matières intégrées restent disponibles.";openMilieu()}
+        }
+    }
+    private fun replacePersonal(next:ByteArray){
+        val wasRunning=Native.stats()[0]==1
+        cancelPreview();Native.stop()
+        try{
+            if(!Native.loadPersonal(next)){status.text="Grains invalides.";return}
+            try{MilieuSettings.savePersonal(this,next)}catch(e:Exception){Native.loadPersonal(personal);throw e}
+            personal=next
+            milieu=if(next.isEmpty())milieu and MilieuSettings.PERSONAL.inv() else milieu or MilieuSettings.PERSONAL
+            MilieuSettings.save(this,milieu);Native.setMilieu(milieu)
+            status.text=if(next.isEmpty())"Cueillette effacée." else "${MilieuSettings.count(next)} grains personnels disponibles."
+        }catch(e:Exception){status.text="Cueillette non sauvegardée."}
+        finally{if(wasRunning&&!startOutput()){restoreLocal();status.text="Sortie audio interrompue. Reconnecte le piano."};updateButtons()}
+    }
+    private fun beginCapture(){
+        if(!loaded||busy||capturing||!started||recorder.isRunning())return
+        val wasRunning=Native.stats()[0]==1
+        val wasReceiving=receiving
+        receiving=false;cancelPreview();Native.stop()
+        capturing=true;captureCancelled=false;val token=++captureSerial;updateButtons()
+        captureDialog=AlertDialog.Builder(this).setTitle("Cueillir le vivant")
+            .setMessage("Fais frémir une feuille, frotte un tissu, souffle… 5 secondes. Le son brut ne sera pas conservé.")
+            .setNegativeButton("Annuler"){_,_->captureCancelled=true}.setOnCancelListener{captureCancelled=true}.create()
+        captureDialog?.show()
+        Thread{
+            val grains=runCatching{MilieuSettings.record(this){captureCancelled||token!=captureSerial}}.getOrDefault(ByteArray(0))
+            ui.post{
+                if(token!=captureSerial||!started||isDestroyed)return@post
+                captureDialog?.dismiss();captureDialog=null;capturing=false
+                if(!captureCancelled&&grains.isNotEmpty())replacePersonal(grains)
+                else status.text=if(captureCancelled)"Cueillette annulée." else "Pas de matière sonore détectée. Approche le micro et réessaie."
+                if(wasRunning){
+                    if(startOutput())receiving=wasReceiving&&device!=null
+                    else{restoreLocal();status.text="Sortie audio interrompue. Reconnecte le piano."}
+                }
+                updateButtons();openMilieu()
+            }
+        }.start()
     }
     @Suppress("DEPRECATION") private fun usbMidi(): MidiDeviceInfo? = midi?.devices?.filter { it.type == MidiDeviceInfo.TYPE_USB && it.outputPortCount>0 }?.sortedByDescending { isClavinova(deviceName(it)) }?.firstOrNull()
     private fun deviceName(info: MidiDeviceInfo): String {
@@ -184,7 +255,7 @@ class MainActivity : Activity() {
         return Native.start(preferred)
     }
     private fun maybeRouteChanged() {
-        if (!loaded || !started || busy) return
+        if (!loaded || !started || busy || capturing) return
         val next = usbOutput()?.id ?: 0
         if (preferredRoute!=next && (device!=null || Native.stats()[0]==1)) {
             val wasPlaying=previewPlaying;cancelPreview();restoreLocal();Native.panic()
@@ -196,7 +267,7 @@ class MainActivity : Activity() {
         }
     }
     private fun connectMidi() {
-        if (!loaded || busy || !started) return
+        if (!loaded || busy || !started || capturing) return
         if (device!=null) disconnectMidi(true)
         val info=usbMidi()
         if (info==null) { status.text="Aucun piano MIDI USB détecté. Vérifie le câble de données.";updateButtons();return }
@@ -278,13 +349,13 @@ class MainActivity : Activity() {
     }
     private fun startRecording(){
         if(!receiving||!loaded||busy)return
-        cancelPreview();takeSound=sound;takeTuningHz=tuningHz;takeTone=tone;takeAmbience=ambience;recorder.start();status.text="Enregistrement MIDI · Joue librement.";updateButtons()
+        cancelPreview();takeSound=sound;takeTuningHz=tuningHz;takeTone=tone;takeAmbience=ambience;takeMilieu=milieu;takePersonal=if((milieu and MilieuSettings.PERSONAL)!=0)personal.copyOf() else ByteArray(0);recorder.start();status.text="Enregistrement MIDI · Joue librement.";updateButtons()
     }
     private fun finishRecording(open:Boolean){
         if(!recorder.isRunning())return
         val t=recorder.stop()
         if(t!=null){
-            try{t.sound=takeSound;t.tuningHz=takeTuningHz;t.tone=takeTone;t.ambience=takeAmbience;TakeStore.save(this,t);status.text="Prise enregistrée.";if(open)openStudio(t.id)}
+            try{t.sound=takeSound;t.tuningHz=takeTuningHz;t.tone=takeTone;t.ambience=takeAmbience;t.milieu=takeMilieu;t.personal=takePersonal;TakeStore.save(this,t);status.text="Prise enregistrée.";if(open)openStudio(t.id)}
             catch(e:Exception){status.text="Impossible de sauvegarder la prise : ${e.message}"}
         }else status.text="Aucune note enregistrée."
         updateButtons()
@@ -299,12 +370,14 @@ class MainActivity : Activity() {
         studio.isEnabled=loaded&&!busy&&!recorder.isRunning()
         palette.isEnabled=loaded&&!busy&&!recorder.isRunning()
         tune.isEnabled=palette.isEnabled
+        milieuButton.isEnabled=palette.isEnabled&&!capturing
+        milieuButton.text=if((milieu and 31)!=0)"Milieu vivant •° · actif" else "Milieu vivant •°"
         record.text=if(recorder.isRunning())"Arrêter et produire" else "Enregistrer"
         listen.text=if(previewPlaying) "Arrêter la démo" else "Écouter la démo"
-        for(b in listOf(connect,activate,restore,listen,record,studio,palette,tune))b.alpha=if(b.isEnabled)1f else .38f
+        for(b in listOf(connect,activate,restore,listen,record,studio,palette,tune,milieuButton)){if(capturing)b.isEnabled=false;b.alpha=if(b.isEnabled)1f else .38f}
     }
     private fun updateMetrics() {
-        if(!loaded)return
+        if(!loaded||capturing)return
         if(recorder.isRunning()){
             if(recorder.isCapped()||recorder.elapsed()>=TakeStore.maxDuration){finishRecording(false)}
             else { val sec=recorder.elapsed()/1_000_000;record.text=String.format(Locale.FRANCE,"Arrêter · %d:%02d",sec/60,sec%60) }
