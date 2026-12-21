@@ -12,14 +12,12 @@ import android.widget.TextView
 import android.view.View
 
 object SoundSettings {
-    const val DEFAULT=6571586
+    const val DEFAULT=17986
     const val DEFAULT_TONE=825650
     const val DEFAULT_AMBIENCE=0
     fun sanitize(x:Int):Int = (x and 127).coerceIn(0,100) or
         (((x ushr 7) and 3).coerceAtMost(2) shl 7) or
         (((x ushr 9) and 127).coerceAtMost(100) shl 9) or
-        (((x ushr 16) and 3) shl 16) or
-        (((x ushr 18) and 127).coerceAtMost(100) shl 18) or
         (((x ushr 25) and 127).coerceAtMost(101) shl 25)
     fun read(c:Context)=sanitize(c.getSharedPreferences("sound",Context.MODE_PRIVATE).getInt("palette",DEFAULT))
     fun save(c:Context,code:Int){c.getSharedPreferences("sound",Context.MODE_PRIVATE).edit().putInt("palette",sanitize(code)).apply()}
@@ -75,8 +73,6 @@ object SoundSettings {
         body.addView(TextView(a).apply{text="Effets de particules";textSize=18f;setPadding(0,(16*density).toInt(),0,0)})
         choice("Particules harmoniques",7,listOf("Aucune","Reflets d’octave","Arpège vivant · touches maintenues"))
         slider("Intensité harmonique",9)
-        choice("Grains organiques (synthétisés)",16,listOf("Aucun","Vinyle doux","Brindilles","Braises"))
-        slider("Présence du grain",18)
         body.addView(TextView(a).apply{text="Ambiances (synthétisées, continues)";textSize=18f;setPadding(0,(16*density).toInt(),0,0)})
         slider("Vinyle",0,isAmb=true)
         slider("Feu de cheminée",7,isAmb=true)
