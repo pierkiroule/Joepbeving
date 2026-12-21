@@ -58,7 +58,10 @@ def build(root):
     assert all(v==list(range(min(v),max(v)+1)) for v in regions.values())
     out=ROOT/'app/src/main/assets/piano.bin';out.parent.mkdir(parents=True,exist_ok=True)
     with out.open('wb') as f:
-        f.write(struct.pack('<4sIII',b'OPNO',3,len(regions),RATE))
+        # Bank v4 states its own layer count and where the takes change, so the
+        # engine no longer hard-codes one library's velocity layout.
+        f.write(struct.pack('<4sIIII',b'OPNO',4,len(regions),RATE,3))
+        f.write(struct.pack('<II',52,86))
         for note in range(21,109):
             for layer in range(3):
                 cents,offset,db=keys[note,layer]

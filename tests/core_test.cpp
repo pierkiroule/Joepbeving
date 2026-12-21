@@ -5,7 +5,9 @@
 #include <iterator>
 int main(int argc,char** argv){
  assert(argc==2);std::ifstream f(argv[1],std::ios::binary);assert(f);std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),{});
- organique::PianoCore p;assert(!p.load(data.data(),8));assert(p.load(data.data(),data.size()));assert(p.zoneCount()==90);p.setRate(48000);
+ organique::PianoCore p;assert(!p.load(data.data(),8));assert(p.load(data.data(),data.size()));
+ // The bank the app ships: Osiris Piano, mic A, two takes, 48 kHz.
+ assert(p.zoneCount()==103);assert(p.layers()==2);p.setRate(48000);
  std::array<float,480*2> b{};float peak=0;double energy=0,early=0,late=0;
  auto run=[&](int blocks){double e=0;for(int k=0;k<blocks;k++){p.render(b.data(),480);for(float x:b){assert(std::isfinite(x));assert(std::abs(x)<=.78001f);peak=std::max(peak,std::abs(x));e+=x*x;}}return e;};
  assert(run(3)==0);p.event(0x90,45,90);early=run(10);assert(early>.01);p.event(0xb0,64,127);p.event(0x80,45,0);assert(p.active()>0);energy=run(20);assert(energy>0);p.event(0xb0,64,0);late=run(250);assert(p.active()==0);assert(late>0);
@@ -30,5 +32,5 @@ int main(int argc,char** argv){
    assert(hardEnergy>softEnergy*3);
   }
  }
- std::cout<<"Native DSP: 90 stereo regions, three velocity layers, 44.1/48 kHz, 64 voices, sustain, release, clipping protection verified. Peak "<<peak<<"\n";
+ std::cout<<"Native DSP: "<<p.zoneCount()<<" stereo regions, "<<p.layers()<<" velocity layers, 44.1/48 kHz, 64 voices, sustain, release, clipping protection verified. Peak "<<peak<<"\n";
 }
