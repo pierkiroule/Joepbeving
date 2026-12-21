@@ -126,14 +126,14 @@ inline void u32out(std::ostream& f,uint32_t v){for(int i=0;i<4;i++)f.put(char(v>
 inline void wavHeader(std::ostream& f,uint32_t frames,int bits){
  uint32_t size=frames*2*(bits/8);f.write("RIFF",4);u32out(f,36+size);f.write("WAVEfmt ",8);u32out(f,16);u16out(f,1);u16out(f,2);u32out(f,studioRate);u32out(f,studioRate*2*(bits/8));u16out(f,2*(bits/8));u16out(f,bits);f.write("data",4);u32out(f,size);
 }
-inline StudioResult produce(const PianoCore& source,const std::vector<StudioEvent>& events,int64_t duration,const std::vector<StudioTag>& tags,const std::string& base){
+inline StudioResult produce(const PianoCore& source,const std::vector<StudioEvent>& events,int64_t duration,const std::vector<StudioTag>& tags,const std::string& base,uint32_t sound=defaultSound){
  StudioResult result;
  if(events.empty()||events.size()>150000||duration<100000||duration>900000000||tags.size()>128||!source.ready())return result;
  bool hasNote=false;int64_t last=-1;
  for(const auto& e:events){if(e.us<last||e.us<0||e.us>duration||e.status<0x80||e.status>0xbf||e.a<0||e.a>127||e.b<0||e.b>127)return result;last=e.us;if((e.status&0xf0)==0x90&&e.b>0&&e.a>=21&&e.a<=108)hasNote=true;}
  if(!hasNote)return result;
  for(const auto& t:tags)if(t.us< -1||t.us>duration||t.code<0||t.code>9)return result;
- auto p=source.studioCopy();if(!p)return result;
+ auto p=source.studioCopy();if(!p)return result;p->setSound(sound);p->reset();
  const int64_t end=(duration*studioRate)/1000000,frames=end+studioRate*4;
  std::ofstream raw(base+".f32",std::ios::binary|std::ios::trunc);if(!raw)return result;
  StudioMix mix;Loudness meter;Peak4x peak;

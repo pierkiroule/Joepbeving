@@ -4,3 +4,5 @@ https://freepats.zenvoid.org/Piano/acoustic-grand-piano.html
 License: Creative Commons Attribution 3.0 Unported, https://creativecommons.org/licenses/by/3.0/
 O•° modifications: select 90 recordings in layers 3,7,10; convert to 44.1 kHz stereo 16-bit; shorten very long samples with fades; retain individual key tuning, offsets and volume adjustments; MIDI velocity mapping, felt-like filter, stereo voicing, early reflections and limiter.
 Not an actual felt-piano recording or a recording of the instrument owned by Joep Beving.
+
+161 additional recordings from the same licensed Noct V6.3 archive: 88 key/hammer releases, 69 damped string releases and 4 pedal sounds. Resampled to stereo 44.1 kHz PCM 16-bit. Triggered by MIDI, with additional processed sympathetic tails. Optional motion uses the same piano recordings; vinyl/twig textures are procedurally synthesized.

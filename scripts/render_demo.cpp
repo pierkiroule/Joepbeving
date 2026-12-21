@@ -9,12 +9,13 @@
 // Original short listening phrase. Exactly the same native DSP as Android,
 // no added compression, EQ or loudness normalization on the exported sound.
 int main(int argc,char**argv){
- if(argc!=3)return 1;
+ if(argc!=3&&argc!=4)return 1;
  std::ifstream f(argv[1],std::ios::binary);
  if(!f)return 2;
  std::vector<uint8_t> data((std::istreambuf_iterator<char>(f)),{});
  organique::PianoCore p;if(!p.load(data.data(),data.size()))return 3;
  constexpr int rate=48000;p.setRate(rate);data.clear();data.shrink_to_fit();
+ if(argc==4){std::ifstream m(argv[3],std::ios::binary);if(!m)return 7;std::vector<uint8_t> v((std::istreambuf_iterator<char>(m)),{});if(!p.loadMechanics(v.data(),v.size()))return 8;}
  organique::DemoPlayer demo;demo.setRate(rate);demo.start(p);
  std::ofstream out(argv[2],std::ios::binary);if(!out)return 4;
  std::array<float,256*2> b{};int frame=0;double sum=0;float peak=0;

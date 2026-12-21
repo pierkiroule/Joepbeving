@@ -40,6 +40,9 @@ class MainActivity : Activity() {
     private lateinit var listen: Button
     private lateinit var record: Button
     private lateinit var studio: Button
+    private lateinit var palette: Button
+    private var sound=SoundSettings.DEFAULT
+    private var takeSound=SoundSettings.DEFAULT
     private val recorder=TakeRecorder()
     private var device: MidiDevice? = null
     private var source: MidiOutputPort? = null
@@ -87,12 +90,14 @@ class MainActivity : Activity() {
         audio = getSystemService(Context.AUDIO_SERVICE) as AudioManager
         midi = getSystemService(Context.MIDI_SERVICE) as? MidiManager
         volumeControlStream = AudioManager.STREAM_MUSIC
+        sound=SoundSettings.read(this)
         createUi()
         Thread {
             val ok = runCatching { Native.load(assets) }.getOrDefault(false)
             ui.post {
                 if (isFinishing || isDestroyed) return@post
                 loaded = ok; busy = false
+                if(ok)Native.setSound(sound)
                 status.text = if (ok) "Écoute O•° ou branche ton piano en USB." else "La banque piano est introuvable ou invalide."
                 updateButtons()
                 if (started && ok && usbMidi() != null) connectMidi()
@@ -126,11 +131,16 @@ class MainActivity : Activity() {
         fun add(view: android.view.View, bottom: Int) { col.addView(view, LinearLayout.LayoutParams(-1,-2).apply { bottomMargin = dp(bottom) }) }
         add(label("O•°", 70f, gold).apply { typeface = Typeface.create("serif",Typeface.NORMAL) }, 2)
         add(label("Le piano sensible", 23f), 6)
-        add(label("Piano feutré stéréo · moteur natif", 13f, muted), 32)
+        add(label("Réveillez l’âme sensible de votre piano transnumérique.", 13f, muted), 32)
         status = label("Préparation des échantillons stéréo…",18f); add(status, 18)
         record = button("Enregistrer",true) { if(recorder.isRunning())finishRecording(true) else startRecording() }; add(record,10)
         studio = button("Mon Studio") { openStudio(null) }; add(studio,10)
         listen = button("Écouter la démo") { preview() }; add(listen,10)
+        palette=button("Matière & mouvement") {
+            SoundSettings.open(this,sound) { value ->
+                sound=value;SoundSettings.save(this,value);Native.setSound(value)
+            }
+        };add(palette,10)
         connect = button("Connecter le piano") { connectMidi() }; add(connect, 10)
         activate = button("Activer O•°") { activateLocal() }; add(activate,10)
         restore = button("Restaurer le piano") { cancelPreview(); restoreLocal(); Native.panic(); if (localMuted) status.text = "Restauration impossible. Réactive Local Control sur le clavier." else status.text = "Piano original restauré."; updateButtons() }; add(restore,28)
@@ -251,13 +261,13 @@ class MainActivity : Activity() {
     }
     private fun startRecording(){
         if(!receiving||!loaded||busy)return
-        cancelPreview();recorder.start();status.text="Enregistrement MIDI · Joue librement.";updateButtons()
+        cancelPreview();takeSound=sound;recorder.start();status.text="Enregistrement MIDI · Joue librement.";updateButtons()
     }
     private fun finishRecording(open:Boolean){
         if(!recorder.isRunning())return
         val t=recorder.stop()
         if(t!=null){
-            try{TakeStore.save(this,t);status.text="Prise enregistrée.";if(open)openStudio(t.id)}
+            try{t.sound=takeSound;TakeStore.save(this,t);status.text="Prise enregistrée.";if(open)openStudio(t.id)}
             catch(e:Exception){status.text="Impossible de sauvegarder la prise : ${e.message}"}
         }else status.text="Aucune note enregistrée."
         updateButtons()
@@ -270,9 +280,10 @@ class MainActivity : Activity() {
         listen.isEnabled=loaded&&!busy&&!recorder.isRunning()
         record.isEnabled=recorder.isRunning()||(loaded&&!busy&&receiving)
         studio.isEnabled=loaded&&!busy&&!recorder.isRunning()
+        palette.isEnabled=loaded&&!busy&&!recorder.isRunning()
         record.text=if(recorder.isRunning())"Arrêter et produire" else "Enregistrer"
         listen.text=if(previewPlaying) "Arrêter la démo" else "Écouter la démo"
-        for(b in listOf(connect,activate,restore,listen,record,studio))b.alpha=if(b.isEnabled)1f else .38f
+        for(b in listOf(connect,activate,restore,listen,record,studio,palette))b.alpha=if(b.isEnabled)1f else .38f
     }
     private fun updateMetrics() {
         if(!loaded)return

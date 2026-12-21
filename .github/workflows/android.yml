@@ -28,6 +28,17 @@ jobs:
         run: |
           command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
           python3 scripts/bank.py
+      - name: Cache recorded mechanics
+        id: mechanics-bank
+        uses: actions/cache@v4
+        with:
+          path: app/src/main/assets/mechanics.bin
+          key: ${{ runner.os }}-noct-mechanics-${{ hashFiles('scripts/mechanics.py', 'scripts/noct-mechanics-manifest.json', 'scripts/bank.py') }}
+      - name: Prepare recorded mechanics
+        if: steps.mechanics-bank.outputs.cache-hit != 'true'
+        run: |
+          command -v ffmpeg >/dev/null || (sudo apt-get update && sudo apt-get install -y ffmpeg)
+          python3 scripts/mechanics.py
       - name: Verify native DSP
         run: |
           g++ -std=c++17 -O2 tests/core_test.cpp -o /tmp/core-test
@@ -36,6 +47,8 @@ jobs:
           /tmp/demo-test app/src/main/assets/piano.bin
           g++ -std=c++17 -O3 tests/studio_test.cpp -o /tmp/studio-test
           /tmp/studio-test app/src/main/assets/piano.bin
+          g++ -std=c++17 -O3 tests/mechanics_test.cpp -o /tmp/mechanics-test
+          /tmp/mechanics-test app/src/main/assets/piano.bin app/src/main/assets/mechanics.bin
       - name: Compile Android APK
         run: gradle :app:assembleDebug --no-daemon
         env:

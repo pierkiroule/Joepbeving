@@ -19,6 +19,7 @@ public:
  organique::PianoCore piano;
  organique::DemoPlayer demo;
  std::atomic<int> demoRequest{0};
+ std::atomic<uint32_t> sound{organique::defaultSound};
  std::atomic<bool> demoActive{false};
  std::shared_ptr<oboe::AudioStream> stream;
  std::atomic<bool> accepting{false},failed{false},panicRequested{false};
@@ -28,11 +29,15 @@ public:
  std::array<Event,1024> events{};
  int xrunsLast=-1;
  bool load(AAssetManager* mgr){
-  if(piano.ready())return true; if(!mgr)return false;
-  AAsset* asset=AAssetManager_open(mgr,"piano.bin",AASSET_MODE_STREAMING);if(!asset)return false;
-  size_t len=AAsset_getLength(asset);if(len<12||len>160*1024*1024){AAsset_close(asset);return false;}
-  std::vector<uint8_t> data(len);size_t pos=0;while(pos<len){int n=AAsset_read(asset,data.data()+pos,len-pos);if(n<=0)break;pos+=n;}AAsset_close(asset);
-  return pos==len&&piano.load(data.data(),data.size());
+  if(piano.ready()&&piano.mechanicsReady())return true;if(!mgr)return false;
+  auto read=[&](const char* name,size_t max,auto loader){
+   AAsset* asset=AAssetManager_open(mgr,name,AASSET_MODE_STREAMING);if(!asset)return false;
+   size_t len=AAsset_getLength(asset);if(len<16||len>max){AAsset_close(asset);return false;}
+   std::vector<uint8_t> data(len);size_t pos=0;while(pos<len){int n=AAsset_read(asset,data.data()+pos,len-pos);if(n<=0)break;pos+=n;}AAsset_close(asset);
+   return pos==len&&loader(data.data(),data.size());
+  };
+  if(!piano.ready()&&!read("piano.bin",160*1024*1024,[&](auto p,auto n){return piano.load(p,n);}))return false;
+  return piano.mechanicsReady()||read("mechanics.bin",96*1024*1024,[&](auto p,auto n){return piano.loadMechanics(p,n);});
  }
  void stop(){
   accepting=false;
@@ -40,7 +45,7 @@ public:
   std::lock_guard<std::mutex> guard(producer);head=0;tail=0;panicRequested=false;demoRequest=0;demoActive=false;demo.stop(piano);piano.reset();active=0;
  }
  bool start(int deviceId){
-  stop();if(!piano.ready())return false;failed=false;queueLost=0;voicesLost=0;lastDelayUs=0;maxDelayUs=0;
+  stop();if(!piano.ready()||!piano.mechanicsReady())return false;failed=false;queueLost=0;voicesLost=0;lastDelayUs=0;maxDelayUs=0;
   auto open=[&](oboe::SharingMode mode){
    oboe::AudioStreamBuilder builder;
    builder.setDirection(oboe::Direction::Output);
@@ -53,7 +58,7 @@ public:
   };
   if(open(oboe::SharingMode::Exclusive)!=oboe::Result::OK){stream.reset();if(open(oboe::SharingMode::Shared)!=oboe::Result::OK){stream.reset();return false;}}
   if(!stream||stream->getChannelCount()!=2||stream->getFormat()!=oboe::AudioFormat::Float){stop();return false;}
-  piano.setRate(stream->getSampleRate());demo.setRate(stream->getSampleRate());
+  piano.setRate(stream->getSampleRate());piano.setSound(sound.load());demo.setRate(stream->getSampleRate());
   int burst=stream->getFramesPerBurst();if(burst>0)stream->setBufferSizeInFrames(burst*2);
   xrunsLast=-1;accepting=true;
   if(stream->requestStart()!=oboe::Result::OK){stop();return false;}return true;
@@ -66,6 +71,7 @@ public:
  }
  oboe::DataCallbackResult onAudioReady(oboe::AudioStream*,void* data,int32_t frames) override {
   if(panicRequested.exchange(false)){demo.stop(piano);demoActive=false;piano.panic();tail.store(head.load(std::memory_order_acquire),std::memory_order_release);}
+  piano.setSound(sound.load(std::memory_order_relaxed));
   int request=demoRequest.exchange(0);
   if(request>0)demo.start(piano);
   else if(request<0)demo.stop(piano);
@@ -94,6 +100,7 @@ Engine engine;
 extern "C" JNIEXPORT jboolean JNICALL Java_fr_pianorizon_organique_Native_load(JNIEnv* e,jobject,jobject manager){return engine.load(AAssetManager_fromJava(e,manager));}
 extern "C" JNIEXPORT jboolean JNICALL Java_fr_pianorizon_organique_Native_start(JNIEnv*,jobject,jint device){return engine.start(device);}
 extern "C" JNIEXPORT void JNICALL Java_fr_pianorizon_organique_Native_stop(JNIEnv*,jobject){engine.stop();}
+extern "C" JNIEXPORT void JNICALL Java_fr_pianorizon_organique_Native_setSound(JNIEnv*,jobject,jint code){engine.sound.store(uint32_t(code));}
 extern "C" JNIEXPORT void JNICALL Java_fr_pianorizon_organique_Native_event(JNIEnv*,jobject,jint status,jint a,jint b){engine.push(status,a,b);}
 extern "C" JNIEXPORT void JNICALL Java_fr_pianorizon_organique_Native_panic(JNIEnv*,jobject){engine.demoRequest=-1;engine.panicRequested=true;}
 extern "C" JNIEXPORT jboolean JNICALL Java_fr_pianorizon_organique_Native_startDemo(JNIEnv*,jobject){
@@ -103,7 +110,7 @@ extern "C" JNIEXPORT jboolean JNICALL Java_fr_pianorizon_organique_Native_startD
 extern "C" JNIEXPORT void JNICALL Java_fr_pianorizon_organique_Native_stopDemo(JNIEnv*,jobject){engine.demoRequest=-1;}
 extern "C" JNIEXPORT jintArray JNICALL Java_fr_pianorizon_organique_Native_stats(JNIEnv* env,jobject){auto s=engine.stats();auto result=env->NewIntArray(s.size());env->SetIntArrayRegion(result,0,s.size(),s.data());return result;}
 
-extern "C" JNIEXPORT jdoubleArray JNICALL Java_fr_pianorizon_organique_Native_produce(JNIEnv* env,jobject,jlongArray eventData,jlong duration,jlongArray tagData,jstring path){
+extern "C" JNIEXPORT jdoubleArray JNICALL Java_fr_pianorizon_organique_Native_produce(JNIEnv* env,jobject,jlongArray eventData,jlong duration,jlongArray tagData,jint sound,jstring path){
  if(!eventData||!tagData||!path||!engine.piano.ready())return nullptr;
  const auto n=env->GetArrayLength(eventData),m=env->GetArrayLength(tagData);
  if(n<4||n%4||n>600000||m%2||m>256)return nullptr;
@@ -120,7 +127,7 @@ extern "C" JNIEXPORT jdoubleArray JNICALL Java_fr_pianorizon_organique_Native_pr
   for(int i=0;i<m;i+=2){if(b[i+1]<0||b[i+1]>9)return nullptr;tags.push_back({int64_t(b[i]),int(b[i+1])});}
   const char* chars=env->GetStringUTFChars(path,nullptr);if(!chars)return nullptr;
   std::string base(chars);env->ReleaseStringUTFChars(path,chars);
-  const auto r=organique::produce(engine.piano,events,int64_t(duration),tags,base);
+  const auto r=organique::produce(engine.piano,events,int64_t(duration),tags,base,uint32_t(sound));
   if(!r.ok)return nullptr;
   const jdouble result[]={r.lufs,r.peak,r.gain,r.seconds,r.lost};
   auto out=env->NewDoubleArray(5);if(out)env->SetDoubleArrayRegion(out,0,5,result);return out;

@@ -4,3 +4,5 @@
 local.properties
 app/src/main/assets/piano.bin
 *.jks
+app/src/main/assets/mechanics.bin
+scripts/__pycache__/

@@ -124,6 +124,17 @@ class StudioActivity:Activity() {
         }
         add(grid,6)
         tagList=LinearLayout(this).apply{orientation=LinearLayout.VERTICAL};add(tagList!!,6)
+        add(button("Matière & mouvement"){
+            if(!rendering){
+                var draft=t.sound
+                SoundSettings.open(this,t.sound,onClose={
+                    if(draft!=t.sound){t.sound=draft;t.revision++
+                        runCatching{TakeStore.save(this,t)}.onFailure{Toast.makeText(this,"Sauvegarde impossible.",Toast.LENGTH_SHORT).show()}
+                        updateProject()
+                    }
+                }){draft=it}
+            }
+        },8)
         produceButton=button("Produire mon œuvre",true){produce()};add(produceButton!!,8)
         exportButton=button("Exporter le master WAV 24 bits"){export(false)};add(exportButton!!,6)
         backupButton=button("Sauvegarder le projet MIDI + tags"){export(true)};add(backupButton!!,8)
@@ -199,7 +210,7 @@ class StudioActivity:Activity() {
                 require(Native.load(ctx.assets)){"Banque de piano indisponible."}
                 val seconds=t.duration/1e6+4
                 require(d.usableSpace>(seconds*48000*18).toLong()+24_000_000){"Espace de stockage insuffisant."}
-                val metrics=Native.produce(t.events,t.duration,tags,base)?:error("Le calcul du master a échoué.")
+                val metrics=Native.produce(t.events,t.duration,tags,t.sound,base)?:error("Le calcul du master a échoué.")
                 for(suffix in listOf(".wav","-preview.wav",".peaks")){
                     val from=File(base+suffix);require(from.isFile&&from.length()>0)
                     Files.move(from.toPath(),File(d,"master-"+revision+suffix).toPath(),StandardCopyOption.REPLACE_EXISTING)

@@ -10,6 +10,10 @@
 namespace organique {
 constexpr float pi=3.14159265358979323846f;
 struct Stereo {float l=0,r=0;};
+}
+#include "Mechanics.hpp"
+#include "SoundDesign.hpp"
+namespace organique {
 struct Zone {int lo=0,hi=0,root=0,layer=0; std::vector<int16_t> pcm;float trim=1;};
 struct Sample {
  const Zone* zone=nullptr;double pos=0,step=1;float weight=0;
@@ -25,6 +29,7 @@ struct Sample {
 struct Voice {
  Sample sample;int note=-1,channel=0;bool held=false,releasing=false,alive=false;
  float gain=0,target=0,attack=0,release=0,coef=0,left=1,right=1,width=1;
+ int velocity=0;uint64_t began=0;
  Stereo pole1{},pole2{};
 };
 // Identical coefficients for both channels; independent states. No oversampling,
@@ -52,7 +57,66 @@ class PianoCore {
  std::array<Voice,128> voices{};
  unsigned voiceLimit=64;bool studio=false;
  std::array<bool,16> sustain{};std::array<float,16> soft{};
+ std::array<int,16> pedal{};Mechanics mechanics;uint64_t playedFrames=0;
  unsigned sampleRate=48000;
+ SoundDesign sound{};uint32_t soundCode=defaultSound;
+ struct Particle {Sample sample;float gain=0,level=0,attack=0,decay=0,pan=0,coef=0;Stereo filtered{};int channel=0;};
+ std::array<Particle,8> particles{};
+ uint64_t motionAt=0,grainAt=0;unsigned motionIndex=0;
+ uint32_t rng=0x6a09e667u;
+ struct Grain {float env=0,attack=0,decay=0,low=0,high=0,pan=0,amp=0;unsigned age=0;int mode=0;};
+ Grain grain{};
+ uint64_t particleCount=0,grainCount=0;
+ float random(){rng^=rng<<13;rng^=rng>>17;rng^=rng<<5;return float(rng&65535u)/65535.f;}
+ void clearSound(){particles.fill({});motionAt=grainAt=0;motionIndex=0;rng=0x6a09e667u;grain={};particleCount=grainCount=0;}
+ void fadeParticles(int channel=-1){for(auto& x:particles)if(x.sample.zone&&(channel<0||x.channel==channel))x.decay=std::min(x.decay,.999f);}
+ void generateMotion(){
+  if(!sound.motion||!sound.motionAmount||playedFrames<motionAt)return;
+  // Only physically held keys: no automatic harmonic progression.
+  std::array<const Voice*,128> held{};unsigned n=0;
+  for(auto& v:voices)if(v.alive&&v.held&&v.note>=21&&v.note<=108)held[n++]=&v;
+  if(n<(sound.motion==2?2u:1u)){motionAt=playedFrames+sampleRate/12;return;}
+  std::sort(held.begin(),held.begin()+n,[](auto a,auto b){return a->note<b->note;});
+  float amount=sound.motionAmount/100.f;
+  motionAt=playedFrames+uint64_t(sampleRate*(sound.motion==2?(.61f-.35f*amount):(.90f-.55f*amount))*(.85f+.30f*random()));
+  auto& v=*held[sound.motion==2?(motionIndex++)%n:std::min(n-1,unsigned(random()*n))];
+  int note=v.note;if(sound.motion==1&&note<=84)note+=12;
+  auto* zone=map[0][note];if(!zone)return;
+  Particle* part=nullptr;for(auto& x:particles)if(!x.sample.zone){part=&x;break;}if(!part)return;
+  const auto& tuning=keyInfo[0][note];
+  *part={};part->channel=v.channel;
+  part->sample={zone,double(tuning.offset+(sound.motion==1?bankRate*.045f:0)),double(bankRate)/sampleRate*std::exp2((note-zone->root)/12.)*tuning.pitch,tuning.trim};
+  part->level=(studio?.38f:.60f)*amount*(sound.motion==1?.075f:.16f)*std::sqrt(v.velocity/127.f);
+  part->attack=part->level/(sampleRate*(sound.motion==1?.055f:.012f));
+  part->decay=std::exp(-1.f/(sampleRate*(sound.motion==1?.48f:.28f)));
+  part->pan=std::clamp((note-64)/44.f,-.75f,.75f)*.38f;part->coef=1-std::exp(-2*pi*4100/sampleRate);particleCount++;
+ }
+ void startGrain(int vel){
+  if(!sound.texture||!sound.textureAmount||playedFrames<grainAt||grain.env>.002f)return;
+  grainAt=playedFrames+uint64_t(sampleRate*(.38f+random()*.72f));
+  if(random()>.24f+.46f*sound.textureAmount/100.f)return;
+  grain={};grain.mode=sound.texture;grain.env=1;grain.pan=(random()-.5f)*.60f;
+  grain.amp=(studio?.38f:.60f)*(.016f+.007f*vel/127.f)*sound.textureAmount/100.f;
+  grain.decay=std::exp(-1.f/(sampleRate*(grain.mode==1?.010f:.028f)));grainCount++;
+ }
+ Stereo soundNext(){
+  generateMotion();Stereo sum{};
+  for(auto& p:particles)if(p.sample.zone){
+   auto v=p.sample.next();p.gain=std::min(p.level,p.gain+p.attack);p.level*=p.decay;
+   if(p.level<.000015f){p={};continue;}
+   p.filtered.l+=p.coef*(v.l-p.filtered.l);p.filtered.r+=p.coef*(v.r-p.filtered.r);
+   sum.l+=p.filtered.l*p.gain*(1-p.pan);sum.r+=p.filtered.r*p.gain*(1+p.pan);
+  }
+  if(grain.env>.001f){
+   // Sparse procedurally generated grain, no constant hiss, no hard impulses.
+   float x=2*random()-1;grain.low+=.045f*(x-grain.low);
+   grain.high+=(grain.mode==1?.42f:.20f)*(x-grain.high);
+   float attack=std::min(1.f,++grain.age/(sampleRate*.0025f));
+   float g=(grain.high-grain.low)*grain.env*attack*grain.amp;grain.env*=grain.decay;
+   sum.l+=g*(1-grain.pan);sum.r+=g*(1+grain.pan);
+  }
+  return sum;
+ }
  std::array<StereoEQ,4> eq{};
  static constexpr unsigned roomSize=8192,roomMask=roomSize-1;
  std::array<Stereo,roomSize> room{};unsigned roomCursor=0;std::array<unsigned,4> taps{};
@@ -63,11 +127,17 @@ class PianoCore {
  static uint32_t u32(const uint8_t* p){return uint32_t(p[0])|(uint32_t(p[1])<<8)|(uint32_t(p[2])<<16)|(uint32_t(p[3])<<24);}
  static float smooth(float x){x=std::clamp(x,0.f,1.f);return x*x*(3-2*x);}
  void release(Voice& v,float seconds=.16f){if(v.alive){v.held=false;v.releasing=true;v.release=std::exp(-1.f/(sampleRate*seconds));}}
+ float half(int ch)const{return std::clamp((pedal[ch]-22)/41.f,0.f,1.f);}
+ void dampVoice(Voice& v){
+  if(!v.alive||v.releasing)return;
+  mechanics.damp(v.channel,v.note,v.velocity,(playedFrames-v.began)/float(sampleRate),half(v.channel));
+  release(v,.14f+.42f*half(v.channel));
+ }
  void setup(){
   eq[0].setup(true,false,125,2.7f,.707f,sampleRate);
   eq[1].setup(false,false,260,.8f,.82f,sampleRate);
-  eq[2].setup(false,false,1800,-1.7f,.72f,sampleRate);
-  eq[3].setup(true,true,3600,-2.5f,.707f,sampleRate);
+  eq[2].setup(false,false,1800,-1.05f,.72f,sampleRate);
+  eq[3].setup(true,true,4200,-1.2f,.707f,sampleRate);
   const float ms[4]={17,29,43,59};for(unsigned i=0;i<4;i++)taps[i]=std::clamp(unsigned(ms[i]*sampleRate/1000.f),1u,roomMask);
   roomCoef=1-std::exp(-2*pi*2800.f/sampleRate);roomBassCoef=1-std::exp(-2*pi*145.f/sampleRate);
   releaseCoef=std::exp(-1.f/(sampleRate*.075f));
@@ -102,33 +172,53 @@ public:
  }
  bool ready()const{return zones&&!zones->empty();}
  size_t zoneCount() const {return zones?zones->size():0;}
+ bool loadMechanics(const uint8_t* p,size_t size){if(!mechanics.load(p,size))return false;mechanics.setRate(sampleRate,studio);return true;}
+ void setSound(uint32_t code){
+  if(code==soundCode)return;
+  auto next=SoundDesign::decode(code);
+  if(next.motion!=sound.motion||next.motionAmount!=sound.motionAmount){fadeParticles();motionAt=playedFrames;motionIndex=0;}
+  if(next.texture!=sound.texture||next.textureAmount==0)grain.decay=.97f;
+  sound=next;soundCode=code;mechanics.setLevel(sound.mechanics/66.f);
+ }
+ unsigned generatedParticles()const{return particleCount;}
+ unsigned generatedGrains()const{return grainCount;}
+ bool mechanicsReady()const{return mechanics.ready();}
+ size_t mechanicsCount()const{return mechanics.count();}
+ uint64_t mechanicalEvents()const{return mechanics.events();}
+ unsigned mechanicalVoices()const{return mechanics.active();}
  // Read-only bank metadata is immutable after load. The offline instance
  // shares the recordings, not a byte of the real-time playback state.
  std::unique_ptr<PianoCore> studioCopy()const {
   if(!ready())return {};
   auto p=std::make_unique<PianoCore>();p->zones=zones;p->map=map;p->keyInfo=keyInfo;p->bankRate=bankRate;
-  p->voiceLimit=128;p->studio=true;p->setRate(48000);return p;
+  p->voiceLimit=128;p->studio=true;p->mechanics.shareFrom(mechanics);p->setRate(48000);return p;
  }
- void setRate(unsigned rate){sampleRate=std::clamp(rate,8000u,192000u);setup();reset();}
- void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);delay.fill({});cursor=0;limiter=1;dropped=0;room.fill({});roomCursor=0;roomTone={};roomBass={};for(auto& f:eq)f.clear();}
+ void setRate(unsigned rate){sampleRate=std::clamp(rate,8000u,192000u);setup();reset();mechanics.setRate(sampleRate,studio);}
+ void reset(){for(auto& v:voices)v={};sustain.fill(false);soft.fill(0);pedal.fill(0);mechanics.reset();playedFrames=0;clearSound();delay.fill({});cursor=0;limiter=1;dropped=0;room.fill({});roomCursor=0;roomTone={};roomBass={};for(auto& f:eq)f.clear();}
  unsigned active()const{unsigned n=0;for(auto& v:voices)if(v.alive)n++;return n;}
  uint64_t lost()const{return dropped;}
  void event(int status,int a,int b){
   int command=status&0xf0,ch=status&15;if(a<0||a>127||b<0||b>127)return;
   if(command==0xb0){
-   if(a==64){bool next=b>=64;if(sustain[ch]&&!next)for(auto& v:voices)if(v.alive&&v.channel==ch&&!v.held)release(v,.20f);sustain[ch]=next;}
+   if(a==64){
+    int old=pedal[ch];bool next=b>=64;pedal[ch]=b;mechanics.pedalMove(ch,b);
+    if(sustain[ch]&&!next){for(auto& v:voices)if(v.alive&&v.channel==ch&&!v.held)dampVoice(v);}
+    else if(!next&&old!=b){for(auto& v:voices)if(v.alive&&v.channel==ch&&v.releasing)v.release=std::exp(-1.f/(sampleRate*(.14f+.42f*half(ch))));}
+    sustain[ch]=next;
+   }
    else if(a==67)soft[ch]=b/127.f;
-   else if(a==120||a==123){for(auto& v:voices)if(v.alive&&v.channel==ch)release(v,.008f);sustain[ch]=false;}
-   else if(a==121){sustain[ch]=false;soft[ch]=0;for(auto& v:voices)if(v.alive&&v.channel==ch&&!v.held)release(v,.08f);}
+   else if(a==120||a==123){for(auto& v:voices)if(v.alive&&v.channel==ch)release(v,.008f);sustain[ch]=false;pedal[ch]=0;mechanics.clearChannel(ch);fadeParticles(ch);}
+   else if(a==121){sustain[ch]=false;soft[ch]=0;pedal[ch]=0;mechanics.clearChannel(ch);for(auto& v:voices)if(v.alive&&v.channel==ch&&!v.held)release(v,.08f);}
    return;
   }
-  if(command==0x80||(command==0x90&&b==0)){for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held){v.held=false;if(!sustain[ch])release(v);}return;}
+  if(command==0x80||(command==0x90&&b==0)){mechanics.noteOff(ch,a,b);for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held){v.held=false;if(!sustain[ch])dampVoice(v);}return;}
   if(command!=0x90||a<21||a>108)return;
   // One natural recorded take per note. The original source already
   // balances the layers; never blend slightly different string phases.
   float effective=b-18.f*soft[ch];
   int layer=effective<52?0:effective<86?1:2;
   const Zone* zone=map[layer][a];if(!zone)return;
+  mechanics.noteOn(ch,a,b);startGrain(b);
   for(auto& v:voices)if(v.alive&&v.note==a&&v.channel==ch&&v.held)release(v,.025f);
   Voice* v=nullptr;for(unsigned i=0;i<voiceLimit;i++)if(!voices[i].alive){v=&voices[i];break;}
   if(!v){for(unsigned i=0;i<voiceLimit;i++)if(voices[i].releasing&&voices[i].gain<.00015f){v=&voices[i];break;}}
@@ -138,26 +228,26 @@ public:
   float fundamental=440.f*std::exp2((a-69)/12.f);
   // Noct already supplies a gentle harmonic profile. Apply a restrained
   // dynamic felt voicing without artificially detuning or stretching it.
-  float hz=std::max(fundamental*2.15f,(2500.f+vel*2900.f)*(1.f-.23f*soft[ch]));
-  *v={};v->note=a;v->channel=ch;v->held=true;v->alive=true;
+  float hz=std::max(fundamental*2.15f,(3100.f+vel*3400.f)*(1.f-.23f*soft[ch]));
+  *v={};v->note=a;v->channel=ch;v->held=true;v->alive=true;v->velocity=b;v->began=playedFrames;
   v->sample={zone,double(tuning.offset),double(bankRate)/sampleRate*std::exp2((a-zone->root)/12.0)*tuning.pitch,tuning.trim};
   v->target=(studio?.38f:.60f)*std::pow(vel,1.18f)*(1.f-.24f*soft[ch]);
-  v->attack=v->target/(sampleRate*(.003f+.002f*(1-vel)));
+  v->attack=v->target/(sampleRate*(.0018f+.002f*(1-vel)));
   v->coef=1-std::exp(-2*pi*hz/sampleRate);
   v->left=std::cos((position+1)*pi/4)*1.41421356f;v->right=std::sin((position+1)*pi/4)*1.41421356f;
-  v->width=.58f+.30f*smooth((a-33)/36.f);
+  v->width=.58f+.34f*smooth((a-33)/36.f);
  }
- void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);}
+ void panic(){for(auto& v:voices)if(v.alive)release(v,.005f);sustain.fill(false);pedal.fill(0);mechanics.panic();fadeParticles();grain.decay=.96f;}
  void render(float* out,int frames){
   for(int i=0;i<frames;i++){
-   Stereo x{};
+   ++playedFrames;Stereo x{};
    for(unsigned j=0;j<voiceLimit;j++){auto& v=voices[j];if(!v.alive)continue;
     Stereo a=v.sample.next();if(!v.sample.zone){v={};continue;}
     if(v.releasing)v.gain*=v.release;else v.gain=std::min(v.target,v.gain+v.attack);
     if(v.releasing&&v.gain<.00008f){v={};continue;}
     v.pole1.l+=v.coef*(a.l-v.pole1.l);v.pole1.r+=v.coef*(a.r-v.pole1.r);
     v.pole2.l+=v.coef*(v.pole1.l-v.pole2.l);v.pole2.r+=v.coef*(v.pole1.r-v.pole2.r);
-    float l=.72f*v.pole1.l+.28f*v.pole2.l,r=.72f*v.pole1.r+.28f*v.pole2.r;
+    float l=.84f*v.pole1.l+.16f*v.pole2.l,r=.84f*v.pole1.r+.16f*v.pole2.r;
     float mid=.5f*(l+r),side=.5f*(l-r)*v.width;
     x.l+=(mid+side)*v.gain*v.left;x.r+=(mid-side)*v.gain*v.right;
    }
@@ -170,6 +260,7 @@ public:
    const auto a=room[(roomCursor-taps[0])&roomMask],b=room[(roomCursor-taps[1])&roomMask],c=room[(roomCursor-taps[2])&roomMask],d=room[(roomCursor-taps[3])&roomMask];
    x.l+=.065f*a.l+.036f*b.r+.022f*c.l+.018f*d.r;
    x.r+=.065f*b.r+.036f*a.l+.022f*d.r+.018f*c.l;roomCursor=(roomCursor+1)&roomMask;
+   const auto detail=mechanics.next();const auto coloration=soundNext();x.l+=detail.l+coloration.l;x.r+=detail.r+coloration.r;
    // Keep float headroom for the separate offline mastering pass.
    if(studio){out[2*i]=x.l;out[2*i+1]=x.r;continue;}
    // Same verified stereo-linked 64-frame lookahead as the prototype.

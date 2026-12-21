@@ -1,5 +1,7 @@
 # O•° — Le piano sensible
 
+Réveillez l’âme sensible de votre piano transnumérique.
+
 Prototype Android entièrement natif. Aucun WebView ni navigateur. Le clavier envoie les notes et les pédales par USB MIDI ; le moteur C++ joue un piano acoustique échantillonné et envoie un flux audio stéréo via Oboe. Aucun micro ni capture du piano physique.
 
 ## Phase 3 — O•° Noct : écoute comparative
@@ -12,16 +14,23 @@ Prototype Android entièrement natif. Aucun WebView ni navigateur. Le clavier en
 - Le diagnostic distingue délai d'injection MIDI→callback, taille du tampon audio et sous-alimentations audio. Aucun de ces chiffres seul ne constitue une mesure touche→haut-parleur. Mesurer celle-ci avec un appareil externe et comparer au jeu direct.
 
 ## Construction
-`python3 scripts/bank.py` puis `gradle :app:assembleDebug` (JDK 17, SDK 35, NDK 27.0.12077973, CMake 3.22.1, Gradle 8.11.1). GitHub Actions fabrique et publie le prototype. `g++ -std=c++17 -O2 tests/core_test.cpp -o /tmp/core-test && /tmp/core-test app/src/main/assets/piano.bin` teste le DSP indépendamment d'Android.
+`python3 scripts/bank.py`, `python3 scripts/mechanics.py` puis `gradle :app:assembleDebug` (JDK 17, SDK 35, NDK 27.0.12077973, CMake 3.22.1, Gradle 8.11.1). GitHub Actions fabrique et publie le prototype. `g++ -std=c++17 -O2 tests/core_test.cpp -o /tmp/core-test && /tmp/core-test app/src/main/assets/piano.bin` teste le DSP indépendamment d'Android.
 
 ## Banque Noct
 Noct-Salamander Grand Piano V6.3, Chisato Yamauchi, d'après Salamander Grand Piano d'Alexander Holm (Yamaha C5, prises stéréo rapprochées), retuning Hiroharu Narikawa. Licence CC BY 3.0 : https://creativecommons.org/licenses/by/3.0/ . Source : https://www.ir.isas.jaxa.jp/~cyamauch/AccurateSalamander/ . Ce n'est pas une prise de piano feutré physique ni le Schimmel de Joep Beving.
 Modifications O•° : 90 régions stéréo (couches 3, 7 et 10), corrections SFZ d'accordage, volume et offset par touche, conversion 44,1 kHz PCM 16 bits, durée maximale 13/10/7 s avec fondu. Une seule couche par note, sélection par vélocité ; égalisation douce, réflexions précoces discrètes et limiteur stéréo en C++. Le manifeste SHA-256 vérifie les échantillons et fichiers sources extraits sélectivement de l'archive V6.3.
-Pour générer un aperçu fidèle à l'app : `g++ -std=c++17 -O3 scripts/render_demo.cpp -o /tmp/render-demo && /tmp/render-demo app/src/main/assets/piano.bin /tmp/demo.f32 && ffmpeg -f f32le -ar 48000 -ac 2 -i /tmp/demo.f32 -b:a 256k demo.mp3`.
+Pour générer un aperçu fidèle à l'app : `g++ -std=c++17 -O3 scripts/render_demo.cpp -o /tmp/render-demo && /tmp/render-demo app/src/main/assets/piano.bin /tmp/demo.f32 app/src/main/assets/mechanics.bin && ffmpeg -f f32le -ar 48000 -ac 2 -i /tmp/demo.f32 -b:a 256k demo.mp3`.
 
 ## Studio — enregistrement et direction artistique
 - Une prise MIDI horodatée conserve les notes, vélocités et pédales ; durée maximale 15 minutes. Arrêter ouvre le studio et calcule une première écoute. Une prise interrompue (débranchement, sortie de l'app) est sauvegardée si elle contient des notes.
 - La timeline affiche l'enveloppe réelle du master après production et l'activité MIDI avant le premier calcul. Dix intentions ont un effet DSP, appliqué globalement ou sur une fenêtre progressive de ±3 secondes, sans modifier la prise.
 - Rendu 48 kHz stéréo hors temps réel, 128 voix, banque Noct partagée en lecture seule, filtres doux, réverbération FDN dédiée (synthétique, pas de convolution de studio mesurée), compression légère et deux passes de mesure/mastering. La cible -16 LUFS est un choix artistique ; la préservation des crêtes prévaut si la cible est inaccessible. Mesure K-weighting avec gating et estimation de crêtes 4x non certifiée. Plafond estimé -1,5 dBTP ; dither et export PCM WAV 24 bits. La préécoute est le même master converti en PCM 16 bits compatible Android.
 - Les œuvres et tags restent dans le stockage privé de l'application. Export WAV et sauvegarde JSON (MIDI + tags réimportable) via le sélecteur système. **Sauvegarder avant toute désinstallation** : la signature de prototype peut changer entre APK si les secrets de signature ne sont pas configurés. Démo et jeu direct restent disponibles.
-- Limites actuelles : 90 régions / 3 couches du matériau 16 bits précédent, pas encore les résonances et bruits mécaniques supplémentaires, ni l'export FLAC/MP3, ni la composition de l'EP et le mastering d'album. Le WAV 24 bits conserve les calculs du mixage, il ne restitue pas de précision absente des prises source. Validation d'écoute et routage à faire sur matériel.
+- Limites actuelles : 90 régions / 3 couches du matériau 16 bits précédent, pas encore de captation d’un vrai piano droit feutré, ni l’export FLAC/MP3, ni la composition de l'EP et le mastering d'album. Le WAV 24 bits conserve les calculs du mixage, il ne restitue pas de précision absente des prises source. Validation d'écoute et routage à faire sur matériel.
+
+
+## Matière & mouvement
+- 161 prises Noct originales : 88 retours de touches/marteaux, 69 fins de cordes amorties en trois dynamiques, quatre bruits de pédale (deux variantes par direction). Les gestes MIDI déclenchent les bruitages, indépendamment de la tenue des cordes. Les résonances sympathiques sont approximées grâce aux queues de cordes enregistrées, pas par simulation physique complète. Le demi-pédalage dépend des valeurs CC64 transmises par le clavier.
+- Piano principal plus ouvert et attaque moins filtrée, grave préservé ; limiteur stéréo commun. La mécanique se dose dans « Matière & mouvement ».
+- Particules : reflets d’octave feutrés joués à partir des touches maintenues ; arpège vivant : seules les hauteurs physiquement maintenues sont rejouées doucement, avec un espacement variable. Ni note d’accompagnement imposée ni séquence fixe. Les voix auxiliaires ne concurrencent pas les 64 voix principales.
+- Grains vinyle/brindilles procéduraux, très courts, déclenchés de façon clairsemée par le jeu, sans boucle de fond. Ce ne sont pas des prises de terrain. Mouvement et grain sont désactivés par défaut. Réglages mémorisés dans chaque prise MIDI et modifiables dans le Studio avant reproduction.
